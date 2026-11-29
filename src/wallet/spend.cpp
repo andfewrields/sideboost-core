@@ -1159,9 +1159,10 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     coin_selection_params.m_discard_feerate = GetDiscardRate(wallet);
 
     // Get the fee rate to use effective values in coin selection. With a total
-    // fee, coins are selected at the required fee rate, and change below the
-    // discard rate isn't dropped into the fee, which must stay the total.
-    auto min_fee_rate{coin_control.m_total_fee ? MinimumFeeRateResult{GetRequiredFeeRate(wallet), FeeReason::REQUIRED, std::nullopt}
+    // fee, which pays for the whole transaction, coins are selected at their
+    // full value (a fee rate of 0), and no change is dropped into the fee,
+    // which must stay the total.
+    auto min_fee_rate{coin_control.m_total_fee ? MinimumFeeRateResult{CFeeRate{0}, FeeReason::REQUIRED, std::nullopt}
                                                : GetMinimumFeeRate(wallet, coin_control)};
     coin_selection_params.m_effective_feerate = min_fee_rate.fee_rate;
     if (coin_control.m_total_fee) {
@@ -1352,9 +1353,11 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     }
     CAmount fee_needed = coin_selection_params.m_effective_feerate.GetFee(nBytes) + result.GetTotalBumpFees();
     if (coin_control.m_total_fee) {
-        if (*coin_control.m_total_fee < fee_needed) {
+        // At least what the required fee rate asks for this transaction's size
+        const CAmount required{GetRequiredFeeRate(wallet).GetFee(nBytes)};
+        if (*coin_control.m_total_fee < required) {
             return util::Error{strprintf(_("The total fee (%s) is below the minimum for this transaction (%s)"),
-                                         FormatMoney(*coin_control.m_total_fee), FormatMoney(fee_needed))};
+                                         FormatMoney(*coin_control.m_total_fee), FormatMoney(required))};
         }
         fee_needed = *coin_control.m_total_fee;
     }

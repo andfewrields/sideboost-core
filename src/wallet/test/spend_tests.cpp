@@ -62,6 +62,21 @@ BOOST_FIXTURE_TEST_CASE(TotalFee, TestChain100Setup)
 
     // Never 0
     BOOST_CHECK(!create(0, COIN, /*subtract_fee=*/false));
+
+    // A coin's whole value, less the total fee, is sent without change: the
+    // total fee is all the transaction needs, however small
+    for (const CAmount total_fee : {CAmount{1}, CAmount{2}}) {
+        const auto coins{WITH_LOCK(wallet->cs_wallet, return AvailableCoins(*wallet).All())};
+        const COutput& coin{coins.at(0)};
+        CCoinControl coin_control;
+        coin_control.m_total_fee = total_fee;
+        coin_control.m_allow_other_inputs = false;
+        coin_control.Select(coin.outpoint);
+        const auto res{CreateTransaction(*wallet, {CRecipient{PubKeyDestination({}), coin.txout.nValue - total_fee, /*subtract_fee=*/false}}, /*change_pos=*/std::nullopt, coin_control)};
+        BOOST_REQUIRE(res);
+        BOOST_CHECK_EQUAL(res->fee, total_fee);
+        BOOST_CHECK_EQUAL(res->tx->vout.size(), 1U);
+    }
 }
 
 BOOST_FIXTURE_TEST_CASE(SubtractFee, TestChain100Setup)
