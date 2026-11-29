@@ -69,7 +69,7 @@ class ParentChainTest:
             [self.enforcer_bin, f"--data-dir={enforcer_dir}",
              f"--node-rpc-addr=127.0.0.1:{self.ecx_rpc_port}", "--node-rpc-user=u", "--node-rpc-pass=p",
              f"--node-zmq-addr-sequence=tcp://127.0.0.1:{zmq_port}",
-             "--network-magic=eca5b134", "--op-drivechain=nop8",
+             "--fork=ecash",
              f"--serve-grpc-addr=127.0.0.1:{self.enforcer_port}", f"--serve-rpc-addr=127.0.0.1:{p2p_port(11)}",
              "--enable-mempool", "--enable-block-template-server", f"--coinbase-recipient={self.ecx.getnewaddress()}"],
             stdout=self.enforcer_log, stderr=subprocess.STDOUT)
@@ -96,7 +96,7 @@ class ParentChainTest:
             [self.enforcer_bin, f"--data-dir={enforcer_dir}",
              f"--node-rpc-addr=127.0.0.1:{light_rpc}", "--node-rpc-user=u", "--node-rpc-pass=p",
              f"--node-zmq-addr-sequence=tcp://127.0.0.1:{light_zmq}",
-             "--network-magic=eca5b134", "--op-drivechain=nop8",
+             "--fork=ecash",
              f"--serve-grpc-addr=127.0.0.1:{self.light_enforcer_port}", f"--serve-rpc-addr=127.0.0.1:{rpc_port(12)}"],
             stdout=self.light_enforcer_log, stderr=subprocess.STDOUT)
         self.wait_until(lambda: self.try_call(lambda: self.enforcer("ValidatorService/GetChainTip", port=self.light_enforcer_port)))
@@ -141,19 +141,23 @@ class ParentChainTest:
         self.wait_until(lambda: self.enforcer("ValidatorService/GetChainTip")["blockHeaderInfo"]["blockHash"]["hex"] == tip)
         return tip
 
-    def deposit(self, address, amount):
+    def deposit(self, address, amount, beside=False):
         """Send a deposit (M5) of `amount` to `address`; return its parent txid.
 
-        The enforcer only takes a deposit that spends the confirmed treasury
-        output, so each must be mined before the next."""
-        old_value = self.treasury[1] if self.treasury else 0
+        It spends the treasury output, so each must be mined before the next;
+        or, `beside` it, it creates a treasury output of its own (aggregated
+        deposits), which the enforcer's miner consolidates in the block it
+        mines it in (see refresh_treasury)."""
+        if beside:
+            assert self.treasury, "the first deposit is the treasury output"
+        old_value = self.treasury[1] if self.treasury and not beside else 0
         value = int(amount * COIN)
         utxo = next(u for u in self.ecx.listunspent() if u["amount"] * COIN >= value + ECX_FEE)
         tx = CTransaction()
         prevtxs = []
-        if self.treasury:
-            tx.vin.append(CTxIn(COutPoint(int(self.treasury[0], 16), 0)))
-            prevtxs.append({"txid": self.treasury[0], "vout": 0,
+        if self.treasury and not beside:
+            tx.vin.append(CTxIn(COutPoint(int(self.treasury[0], 16), self.treasury[2])))
+            prevtxs.append({"txid": self.treasury[0], "vout": self.treasury[2],
                             "scriptPubKey": TREASURY.hex(), "amount": Decimal(old_value) / COIN})
         tx.vin.append(CTxIn(COutPoint(int(utxo["txid"], 16), utxo["vout"])))
         tx.vout.append(CTxOut(old_value + value, TREASURY))
@@ -163,8 +167,15 @@ class ParentChainTest:
         # The treasury input needs no signature
         signed = self.ecx.signrawtransactionwithwallet(tx.serialize().hex(), prevtxs)
         txid = self.ecx.sendrawtransaction(signed["hex"])
-        self.treasury = (txid, old_value + value)
+        if not beside:
+            self.treasury = (txid, old_value + value, 0)
         return txid
+
+    def refresh_treasury(self):
+        """Take the treasury output from the enforcer: after deposits beside
+        it, it is the consolidation's."""
+        ctip = self.enforcer("ValidatorService/GetCtip", {"sidechainNumber": SLOT})["ctip"]
+        self.treasury = (ctip["txid"]["hex"], int(ctip["value"]), ctip.get("vout", 0))
 
     # SideBoost
 

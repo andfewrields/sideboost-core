@@ -214,6 +214,23 @@ class DepositsTest(ParentChainTest, BitcoinTestFramework):
             self.wait_until(lambda: node.getbestblockhash() == after8)
         assert_equal(node0.getreceivedbyaddress(addr8), Decimal("0.08"))
 
+        self.log.info("Two deposits in one parent chain block, beside the treasury output, are both credited, one after the other")
+        addr_a, addr_b = node0.getnewaddress(), node1.getnewaddress()
+        txid_a = self.deposit(addr_a, Decimal("0.11"), beside=True)
+        txid_b = self.deposit(addr_b, Decimal("0.12"), beside=True)
+        self.ecx_mine()  # the enforcer's miner consolidates them
+        self.refresh_treasury()
+        self.confirm()
+        self.sync_parent_chain()
+        block = self.generate(node0, 1)[0]
+        deposits = self.deposits_in(node0, block)
+        assert_equal(sorted(d["vin"][0]["txid"] for d in deposits), sorted([txid_a, txid_b]))
+        numbers = [int.from_bytes(bytes.fromhex(d["vin"][0]["scriptSig"]["hex"])[2:], "little") for d in deposits]
+        assert_equal(numbers[1], numbers[0] + 1)
+        assert_equal(node0.getreceivedbyaddress(addr_a), Decimal("0.11"))
+        assert_equal(node1.getreceivedbyaddress(addr_b), Decimal("0.12"))
+        assert_equal(node1.getbestblockhash(), block)  # node1 checked them too
+
         self.log.info("Both nodes end with the same UTXO set, which node1's coinstatsindex tracked")
         assert_equal(node0.gettxoutsetinfo()["hash_serialized_3"], node1.gettxoutsetinfo()["hash_serialized_3"])
         self.wait_until(lambda: node1.getindexinfo()["coinstatsindex"]["synced"])
