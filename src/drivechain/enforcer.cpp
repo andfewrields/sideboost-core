@@ -89,8 +89,9 @@ ParentHeader ParseHeader(const UniValue& info)
     return {HashField(info, "blockHash"), HashField(info, "prevBlockHash"), static_cast<int>(U64Field(info, "height"))};
 }
 
-/** The events in a block: deposits and withdrawals (treasury events), and
- *  withdrawal bundle events.  */
+/** The events in a block: deposits, in the order the enforcer lists them (the
+ *  block's transaction order), and withdrawal bundle events.  The enforcer's
+ *  sequence numbers aren't read: the view numbers deposits itself.  */
 void ParseEvents(const UniValue& block_info, const ParentHeader& header, ParentEvents& res)
 {
     const UniValue& events{Field(block_info, "events")};
@@ -103,9 +104,8 @@ void ParseEvents(const UniValue& block_info, const ParentHeader& header, ParentE
             const auto address{TryParseHex<unsigned char>(Field(Field(output, "address"), "hex").getValStr())};
             const uint64_t value{U64Field(output, "valueSats")};
             if (!address || value > uint64_t(MAX_MONEY)) throw DepositSourceError("enforcer reply: bad deposit");
-            const uint64_t sequence{U64Field(deposit, "sequenceNumber")};
-            res.treasury.push_back({sequence, header.hash, header.height, Deposit{
-                .sequence = sequence,
+            res.deposits.push_back({header.hash, header.height, Deposit{
+                .sequence = 0,
                 .outpoint = COutPoint{Txid::FromUint256(HashField(outpoint, "txid")), static_cast<uint32_t>(U64Field(outpoint, "vout"))},
                 .address = std::move(*address),
                 .value = static_cast<CAmount>(value),
@@ -114,8 +114,6 @@ void ParseEvents(const UniValue& block_info, const ParentHeader& header, ParentE
             BundleEvent bundle_event{.m6id = M6idField(withdrawal), .block_hash = header.hash, .height = header.height, .commitment = std::nullopt};
             const UniValue& kind{Field(withdrawal, "event")};
             if (const UniValue& succeeded{Field(kind, "succeeded")}; !succeeded.isNull()) {
-                // A treasury event too
-                res.treasury.push_back({U64Field(succeeded, "sequenceNumber"), header.hash, header.height, std::nullopt});
                 bundle_event.kind = BundleEvent::Kind::SUCCEEDED;
                 // The M6, which commits to a block of this chain if it's one
                 // of this chain's

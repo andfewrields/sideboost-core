@@ -114,8 +114,20 @@ BOOST_AUTO_TEST_CASE(deposit_coins)
 
 namespace {
 
-TreasuryEvent DepositEvent(const Deposit& deposit) { return {deposit.sequence, {}, 0, deposit}; }
-TreasuryEvent WithdrawalEvent(uint64_t sequence) { return {sequence, {}, 0, std::nullopt}; }
+/** Deposit `deposit` as a source reports it, with the enforcer's number
+ *  `enforcer_number` (which the view ignores).  */
+DepositEvent Reported(Deposit deposit, uint64_t enforcer_number)
+{
+    deposit.sequence = enforcer_number;
+    return {{}, 0, std::move(deposit)};
+}
+
+/** `deposit` with the view's number `number`.  */
+Deposit Numbered(Deposit deposit, uint64_t number)
+{
+    deposit.sequence = number;
+    return deposit;
+}
 
 } // namespace
 
@@ -124,54 +136,77 @@ BOOST_AUTO_TEST_CASE(parent_chain_view)
     FakeParentChain parent{m_rng};
     ParentChainView view{parent, /*slot=*/83, /*min_depth=*/3};
 
-    const Deposit d0{RandomDeposit(m_rng, 0, "a")}, d2{RandomDeposit(m_rng, 2, "b")};
-    parent.Mine({DepositEvent(d0), WithdrawalEvent(1)});
-    const uint256 block2{parent.Mine({DepositEvent(d2)})};
+    // The view numbers deposits in chain order, whatever the enforcer's
+    // numbers: one, then two in a block that the enforcer gives the same
+    // number (as v1.0.1 does) and a lower one
+    const Deposit a{RandomDeposit(m_rng, 0, "a")}, b{RandomDeposit(m_rng, 0, "b")}, c{RandomDeposit(m_rng, 0, "c")};
+    const Deposit a0{Numbered(a, 0)}, b1{Numbered(b, 1)}, c2{Numbered(c, 2)};
+    parent.Mine({Reported(a, 7)});
+    const uint256 block2{parent.Mine({Reported(b, 9), Reported(c, 9)})};
     view.Update();
     BOOST_CHECK_EQUAL(view.TakeChanges().value_or(99), 0U); // first update: check everything
     BOOST_CHECK(view.TakeTipChanged());
 
-    // Confirmations: d0 has 1 block on top, d2 none
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(d0)) == DepositStatus::TOO_SHALLOW);
+    // Confirmations: a has 1 block on top, b and c none
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(a0)) == DepositStatus::TOO_SHALLOW);
     BOOST_CHECK(view.ConfirmedDeposits(0).empty());
     parent.Mine();
     parent.Mine();
     view.Update();
     BOOST_CHECK(!view.TakeChanges());
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(d0)) == DepositStatus::OK);
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(d2)) == DepositStatus::TOO_SHALLOW);
-    BOOST_CHECK(view.ConfirmedDeposits(0) == std::vector{d0});
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(a0)) == DepositStatus::OK);
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(b1)) == DepositStatus::TOO_SHALLOW);
+    BOOST_CHECK(view.ConfirmedDeposits(0) == std::vector{a0});
     parent.Mine();
     view.Update();
-    // The withdrawal's number is skipped
-    BOOST_CHECK(view.ConfirmedDeposits(0) == (std::vector{d0, d2}));
-    BOOST_CHECK(view.ConfirmedDeposits(1) == std::vector{d2});
-    BOOST_CHECK_EQUAL(view.NextDeposit(1)->first.sequence, 2U);
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(RandomDeposit(m_rng, 1, "c"))) == DepositStatus::MISMATCH);
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(RandomDeposit(m_rng, 2, "c"))) == DepositStatus::MISMATCH);
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(RandomDeposit(m_rng, 3, "c"))) == DepositStatus::UNKNOWN);
+    BOOST_CHECK(view.ConfirmedDeposits(0) == (std::vector{a0, b1, c2}));
+    BOOST_CHECK(view.ConfirmedDeposits(1) == (std::vector{b1, c2}));
+    BOOST_CHECK(view.NextDeposit(2)->first == c2);
+    BOOST_CHECK(!view.NextDeposit(3));
+    // Only the view's numbers: not the enforcer's, nor another deposit
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(c2)) == DepositStatus::OK);
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(Numbered(c, 9))) == DepositStatus::UNKNOWN);
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(Numbered(c, 1))) == DepositStatus::MISMATCH);
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(RandomDeposit(m_rng, 2, "d"))) == DepositStatus::MISMATCH);
 
-    // A reorg that mines d2 again elsewhere changes nothing
-    const uint256 fork{parent.blocks.at(block2).header.prev};
-    parent.Mine({DepositEvent(d2)}, fork);
-    for (int i = 0; i < 4; ++i) parent.Mine();
+    // Withdrawals take no numbers, whatever the enforcer gives them
+    const BundleEvent paid{.m6id = m_rng.rand256(), .kind = BundleEvent::Kind::SUCCEEDED, .block_hash = {}, .height = 0, .commitment = std::nullopt};
+    const Deposit d{RandomDeposit(m_rng, 0, "e")};
+    parent.Mine({Reported(d, 2)}, {}, {paid});
+    for (int i = 0; i < 3; ++i) parent.Mine();
     view.Update();
     BOOST_CHECK(!view.TakeChanges());
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(d2)) == DepositStatus::OK);
+    BOOST_CHECK(view.ConfirmedDeposits(3) == std::vector{Numbered(d, 3)});
 
-    // A reorg without d2 changes it, and so does one with another deposit 2
-    parent.tip = fork;
-    for (int i = 0; i < 6; ++i) parent.Mine();
+    // A reorg that mines b, c and d again elsewhere, with other enforcer
+    // numbers, changes nothing
+    const uint256 fork{parent.blocks.at(block2).header.prev};
+    parent.Mine({Reported(b, 1), Reported(c, 2)}, fork);
+    parent.Mine({Reported(d, 0)});
+    for (int i = 0; i < 8; ++i) parent.Mine();
     view.Update();
-    BOOST_CHECK_EQUAL(view.TakeChanges().value_or(99), 2U);
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(d2)) == DepositStatus::UNKNOWN);
-    const Deposit other2{RandomDeposit(m_rng, 2, "d")};
-    parent.Mine({DepositEvent(other2)}, fork);
-    for (int i = 0; i < 9; ++i) parent.Mine();
+    BOOST_CHECK(!view.TakeChanges());
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(c2)) == DepositStatus::OK);
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(Numbered(d, 3))) == DepositStatus::OK);
+
+    // One without b: c is number 1 now, and the change starts at 1
+    parent.Mine({Reported(c, 1)}, fork);
+    for (int i = 0; i < 12; ++i) parent.Mine();
     view.Update();
-    BOOST_CHECK(!view.TakeChanges()); // nothing it had before is gone
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(d2)) == DepositStatus::MISMATCH);
-    BOOST_CHECK(view.ConfirmedDeposits(2) == std::vector{other2});
+    BOOST_CHECK_EQUAL(view.TakeChanges().value_or(99), 1U);
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(b1)) == DepositStatus::MISMATCH);
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(c2)) == DepositStatus::UNKNOWN);
+    BOOST_CHECK(view.ConfirmedDeposits(0) == (std::vector{a0, Numbered(c, 1)}));
+
+    // One with a deposit before a: every number moves, from 0
+    const Deposit e{RandomDeposit(m_rng, 0, "f")};
+    const uint256 below{parent.blocks.at(fork).header.prev};
+    parent.Mine({Reported(e, 0)}, below);
+    parent.Mine({Reported(a, 1)});
+    for (int i = 0; i < 20; ++i) parent.Mine();
+    view.Update();
+    BOOST_CHECK_EQUAL(view.TakeChanges().value_or(99), 0U);
+    BOOST_CHECK(view.ConfirmedDeposits(0) == (std::vector{Numbered(e, 0), Numbered(a, 1)}));
 }
 
 BOOST_AUTO_TEST_CASE(parent_chain_network)
@@ -203,11 +238,11 @@ BOOST_AUTO_TEST_CASE(parent_chain_view_file)
 {
     FakeParentChain parent{m_rng};
     const fs::path file{m_path_root / "parentchain.dat"};
-    const Deposit d0{RandomDeposit(m_rng, 0, "a")}, d2{RandomDeposit(m_rng, 2, "b")};
+    const Deposit d0{RandomDeposit(m_rng, 0, "a")}, d1{RandomDeposit(m_rng, 1, "b")};
     const BundleEvent submitted{.m6id = m_rng.rand256(), .kind = BundleEvent::Kind::SUBMITTED, .block_hash = {}, .height = 0, .commitment = std::nullopt};
     const BundleEvent succeeded{.m6id = submitted.m6id, .kind = BundleEvent::Kind::SUCCEEDED, .block_hash = {}, .height = 0,
                                 .commitment = BundleCommitment{m_rng.rand256(), 7}};
-    parent.Mine({DepositEvent(d0), WithdrawalEvent(1)}, {}, {submitted});
+    parent.Mine({Reported(d0, 0)}, {}, {submitted});
     parent.Mine({}, {}, {succeeded});
     for (int i = 0; i < 3; ++i) parent.Mine();
     {
@@ -221,7 +256,7 @@ BOOST_AUTO_TEST_CASE(parent_chain_view_file)
     BOOST_CHECK(parent.event_starts.back() == std::nullopt); // from genesis
 
     // A view loaded from the file catches up from where it was
-    parent.Mine({DepositEvent(d2)});
+    parent.Mine({Reported(d1, 5)});
     ParentChainView view{parent, /*slot=*/83, /*min_depth=*/3, /*manage_votes=*/false, file};
     BOOST_CHECK(view.Load());
     view.Update();
@@ -231,8 +266,8 @@ BOOST_AUTO_TEST_CASE(parent_chain_view_file)
     BOOST_CHECK(view.TakeBundleChanges());
     BOOST_CHECK(view.TakeTipChanged());
     BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(d0)) == DepositStatus::OK);
-    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(d2)) == DepositStatus::TOO_SHALLOW);
-    BOOST_CHECK_EQUAL(view.NextDeposit(1)->first.sequence, 2U); // the withdrawal is kept too
+    BOOST_CHECK(view.CheckDeposit(*MakeDepositTransaction(d1)) == DepositStatus::TOO_SHALLOW);
+    BOOST_CHECK(view.NextDeposit(1)->first == d1); // numbered on from those it loaded
     BOOST_CHECK(view.BundleOutcomeOf(submitted.m6id) == std::pair(BundleOutcome::SUCCEEDED, true));
     BOOST_CHECK(view.Checkpoint() == succeeded.commitment);
 

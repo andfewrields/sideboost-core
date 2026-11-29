@@ -26,8 +26,16 @@ class ChainstateManager;
  * The node's view of the parent chain (ECX), for deposits and withdrawals.
  *
  * The view follows the parent chain's best chain through a DepositSource
- * (the parent chain's bip300301_enforcer) and keeps this chain's treasury
- * events on it, by sequence number, and its withdrawal bundles' events.
+ * (the parent chain's bip300301_enforcer) and keeps this chain's deposits on
+ * it, and its withdrawal bundles' events.
+ *
+ * The view numbers the deposits itself (Deposit::sequence): a deposit's
+ * number is its position among the slot's deposits on the best chain, in
+ * chain order (block height, then the order the source lists a block's
+ * deposits in, its transaction order), from 0.  The enforcer's own sequence
+ * numbers aren't used: its versions number deposits differently (v1.0.1 gives
+ * two in one block the same number, later ones count deposits apart from
+ * withdrawals), while they report the same deposits in the same order.
  * Validation checks deposit and bundle outcome transactions against it.  When
  * the parent chain reorgs and an event changes or disappears, blocks that
  * recorded events it no longer has are invalidated (reversibly, see
@@ -57,18 +65,16 @@ struct ParentHeader {
     int height{0};
 };
 
-/** The creation of a treasury output of this chain's slot: a deposit or a
- *  withdrawal.  */
-struct TreasuryEvent {
-    uint64_t sequence{0};
+/** A deposit into this chain's slot, in a parent chain block.  */
+struct DepositEvent {
     /** The parent chain block containing it.  */
     uint256 block_hash;
     int height{0};
-    /** The deposit, or nullopt for a withdrawal.  */
-    std::optional<Deposit> deposit;
+    /** Its number is the view's (see ParentChainView): 0 from a source.  */
+    Deposit deposit;
 
-    /** The same event, wherever it was mined.  */
-    bool SameAs(const TreasuryEvent& other) const { return sequence == other.sequence && deposit == other.deposit; }
+    /** The same deposit with the same number, wherever it was mined.  */
+    bool SameAs(const DepositEvent& other) const { return deposit == other.deposit; }
 };
 
 /** Something that happened to one of this chain's withdrawal bundles on the
@@ -96,9 +102,10 @@ struct BundleEvent {
     bool SameAs(const BundleEvent& other) const { return m6id == other.m6id && kind == other.kind; }
 };
 
-/** A slot's events in a range of parent chain blocks, in chain order.  */
+/** A slot's events in a range of parent chain blocks, in chain order (a
+ *  block's deposits in its transaction order).  */
 struct ParentEvents {
-    std::vector<TreasuryEvent> treasury;
+    std::vector<DepositEvent> deposits;
     std::vector<BundleEvent> bundles;
 };
 
@@ -148,8 +155,8 @@ enum class DepositStatus {
     UNKNOWN,
     /** On the best chain and matching, but with too few confirmations.  */
     TOO_SHALLOW,
-    /** The view knows something else: another deposit or a withdrawal for
-     *  the sequence number, or the other outcome for the bundle.  */
+    /** The view knows something else: another deposit for the number, or
+     *  the other outcome for the bundle.  */
     MISMATCH,
 };
 
@@ -181,7 +188,7 @@ public:
     /** Keep the view in its file, for Load.  Returns false on failure.  */
     bool Save() const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
 
-    /** The lowest sequence number whose event an Update changed or removed
+    /** The lowest deposit number whose deposit an Update changed or removed
      *  since the last call (0 after the first Update, so a starting node
      *  checks what it credited before), or nullopt.  */
     std::optional<uint64_t> TakeChanges() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
@@ -192,20 +199,20 @@ public:
     /** The parent chain tip the view is at (nullopt before an Update).  */
     std::optional<ParentHeader> Tip() const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
 
-    /** The first deposit with a sequence number at or after `sequence`
-     *  (withdrawals are skipped), and whether it has enough confirmations.  */
+    /** Deposit number `sequence`, if the view has it, and whether it has
+     *  enough confirmations.  */
     std::optional<std::pair<Deposit, bool>> NextDeposit(uint64_t sequence) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
 
     /** Whether deposit transaction `tx` credits the deposit the view has for
-     *  its sequence number.  */
+     *  its number.  */
     DepositStatus CheckDeposit(const CTransaction& tx) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
 
-    /** Whether the deposit with this sequence number is in a parent chain
-     *  block DEPOSIT_FINALITY_DEPTH deep or deeper.  */
+    /** Whether deposit number `sequence` is in a parent chain block
+     *  DEPOSIT_FINALITY_DEPTH deep or deeper.  */
     bool IsFinal(uint64_t sequence) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
 
-    /** The deposits from sequence number `sequence` on that can be credited
-     *  now, in order: up to the first one without enough confirmations.  */
+    /** The deposits from number `sequence` on that can be credited now, in
+     *  order: up to the first one without enough confirmations.  */
     std::vector<Deposit> ConfirmedDeposits(uint64_t sequence) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
 
     /** Whether an Update changed or removed a bundle event since the last
@@ -259,7 +266,8 @@ private:
     std::optional<ParentHeader> m_tip GUARDED_BY(m_mutex);
     /** The recent part of the best chain, by height.  */
     std::map<int, uint256> m_headers GUARDED_BY(m_mutex);
-    std::map<uint64_t, TreasuryEvent> m_events GUARDED_BY(m_mutex);
+    /** The deposits on the best chain, by number (their index).  */
+    std::vector<DepositEvent> m_deposits GUARDED_BY(m_mutex);
     /** In chain order.  */
     std::vector<BundleEvent> m_bundle_events GUARDED_BY(m_mutex);
     std::optional<uint64_t> m_changed GUARDED_BY(m_mutex);

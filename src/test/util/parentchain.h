@@ -16,14 +16,14 @@
 #include <set>
 #include <vector>
 
-/** A parent chain in memory: blocks with treasury and bundle events, and a
+/** A parent chain in memory: blocks with deposits and bundle events, and a
  *  best tip.  */
 class FakeParentChain final : public drivechain::DepositSource
 {
 public:
     struct Block {
         drivechain::ParentHeader header;
-        std::vector<drivechain::TreasuryEvent> events;
+        std::vector<drivechain::DepositEvent> events;
         std::vector<drivechain::BundleEvent> bundle_events;
     };
     std::map<uint256, Block> blocks;
@@ -48,12 +48,12 @@ public:
     }
 
     /** Mine a block on `prev` (default: the tip) and make it the tip.  */
-    uint256 Mine(std::vector<drivechain::TreasuryEvent> events = {}, std::optional<uint256> prev = {},
+    uint256 Mine(std::vector<drivechain::DepositEvent> events = {}, std::optional<uint256> prev = {},
                  std::vector<drivechain::BundleEvent> bundle_events = {})
     {
         const drivechain::ParentHeader& parent{blocks.at(prev.value_or(tip)).header};
         const uint256 hash{rng.rand256()};
-        for (drivechain::TreasuryEvent& event : events) {
+        for (drivechain::DepositEvent& event : events) {
             event.block_hash = hash;
             event.height = parent.height + 1;
         }
@@ -87,7 +87,7 @@ public:
         std::ranges::reverse(range);
         drivechain::ParentEvents res;
         for (const Block* block : range) {
-            res.treasury.insert(res.treasury.end(), block->events.begin(), block->events.end());
+            res.deposits.insert(res.deposits.end(), block->events.begin(), block->events.end());
             res.bundles.insert(res.bundles.end(), block->bundle_events.begin(), block->bundle_events.end());
         }
         return res;

@@ -38,8 +38,9 @@ constexpr int HEADER_WINDOW{1000};
 static_assert(2 * DEPOSIT_FINALITY_DEPTH * PARENT_CHAIN_BLOCK_SPACING <= MIN_TIME_TO_KEEP);
 
 /** The format of the view's file: the version, the slot, the view, then a
- *  checksum (SHA256d) of it all.  */
-constexpr uint8_t VIEW_FILE_VERSION{1};
+ *  checksum (SHA256d) of it all.  2: deposits numbered by the view, and no
+ *  withdrawals among them.  */
+constexpr uint8_t VIEW_FILE_VERSION{2};
 
 template <typename Stream>
 void WriteHeader(Stream& s, const ParentHeader& header) { s << header.hash << header.prev << header.height; }
@@ -53,22 +54,18 @@ ParentHeader ReadHeader(Stream& s)
 }
 
 template <typename Stream>
-void WriteEvent(Stream& s, const TreasuryEvent& event)
+void WriteDepositEvent(Stream& s, const DepositEvent& event)
 {
-    s << event.sequence << event.block_hash << event.height << event.deposit.has_value();
-    if (event.deposit) s << event.deposit->sequence << event.deposit->outpoint << event.deposit->address << event.deposit->value;
+    const Deposit& deposit{event.deposit};
+    s << event.block_hash << event.height << deposit.sequence << deposit.outpoint << deposit.address << deposit.value;
 }
 
 template <typename Stream>
-TreasuryEvent ReadEvent(Stream& s)
+DepositEvent ReadDepositEvent(Stream& s)
 {
-    TreasuryEvent event;
-    bool deposit;
-    s >> event.sequence >> event.block_hash >> event.height >> deposit;
-    if (deposit) {
-        event.deposit.emplace();
-        s >> event.deposit->sequence >> event.deposit->outpoint >> event.deposit->address >> event.deposit->value;
-    }
+    DepositEvent event;
+    Deposit& deposit{event.deposit};
+    s >> event.block_hash >> event.height >> deposit.sequence >> deposit.outpoint >> deposit.address >> deposit.value;
     return event;
 }
 
@@ -119,7 +116,7 @@ bool ParentChainView::Load()
     if (file.IsNull()) return false;
     std::optional<ParentHeader> tip;
     std::map<int, uint256> headers;
-    std::map<uint64_t, TreasuryEvent> events;
+    std::vector<DepositEvent> deposits;
     std::vector<BundleEvent> bundle_events;
     try {
         HashVerifier verifier{file};
@@ -134,9 +131,8 @@ bool ParentChainView::Load()
         uint64_t count;
         verifier >> count;
         for (uint64_t i{0}; i < count; ++i) {
-            TreasuryEvent event{ReadEvent(verifier)};
-            const uint64_t sequence{event.sequence};
-            events.emplace(sequence, std::move(event));
+            deposits.push_back(ReadDepositEvent(verifier));
+            if (deposits.back().deposit.sequence != i) throw std::ios_base::failure("bad deposit number");
         }
         verifier >> count;
         for (uint64_t i{0}; i < count; ++i) bundle_events.push_back(ReadBundleEvent(verifier));
@@ -150,7 +146,7 @@ bool ParentChainView::Load()
     LOCK(m_mutex);
     m_tip = tip;
     m_headers = std::move(headers);
-    m_events = std::move(events);
+    m_deposits = std::move(deposits);
     m_bundle_events = std::move(bundle_events);
     LogInfo("Loaded the parent chain view at tip %s (height %d) from %s", m_tip->hash.ToString(), m_tip->height, fs::PathToString(m_file));
     return true;
@@ -165,8 +161,8 @@ bool ParentChainView::Save() const
         if (!m_tip) return true;
         data << VIEW_FILE_VERSION << m_slot;
         WriteHeader(data, *m_tip);
-        data << m_headers << uint64_t{m_events.size()};
-        for (const auto& [_, event] : m_events) WriteEvent(data, event);
+        data << m_headers << uint64_t{m_deposits.size()};
+        for (const DepositEvent& event : m_deposits) WriteDepositEvent(data, event);
         data << uint64_t{m_bundle_events.size()};
         for (const BundleEvent& event : m_bundle_events) WriteBundleEvent(data, event);
     }
@@ -234,19 +230,16 @@ void ParentChainView::Update()
         }
     }
 
-    std::map<uint64_t, TreasuryEvent> previous;
+    // The deposits the view no longer has as they were: the tail above the
+    // fork, or all of them
+    std::vector<DepositEvent> previous;
     std::vector<BundleEvent> previous_bundles;
     ParentEvents added;
     if (fork) {
         added = m_source.GetEvents(m_slot, m_headers.at(*fork), tip.hash);
-        for (auto it{m_events.begin()}; it != m_events.end();) {
-            if (it->second.height > *fork) {
-                previous.insert(*it);
-                it = m_events.erase(it);
-            } else {
-                ++it;
-            }
-        }
+        const auto kept_deposits{std::ranges::find_if(m_deposits, [&](const DepositEvent& event) { return event.height > *fork; })};
+        previous.assign(kept_deposits, m_deposits.end());
+        m_deposits.erase(kept_deposits, m_deposits.end());
         const auto kept{std::ranges::find_if(m_bundle_events, [&](const BundleEvent& event) { return event.height > *fork; })};
         previous_bundles.assign(kept, m_bundle_events.end());
         m_bundle_events.erase(kept, m_bundle_events.end());
@@ -254,16 +247,17 @@ void ParentChainView::Update()
         for (const ParentHeader& header : fresh) m_headers[header.height] = header.hash;
     } else {
         added = m_source.GetEvents(m_slot, std::nullopt, tip.hash);
-        previous = std::move(m_events);
-        m_events.clear();
+        previous = std::move(m_deposits);
+        m_deposits.clear();
         previous_bundles = std::move(m_bundle_events);
         m_bundle_events.clear();
         m_headers.clear();
         for (const ParentHeader& header : m_source.GetHeaders(tip.hash, HEADER_WINDOW)) m_headers[header.height] = header.hash;
     }
-    for (TreasuryEvent& event : added.treasury) {
-        const uint64_t sequence{event.sequence};
-        m_events[sequence] = std::move(event);
+    // Numbered in chain order, after those the view kept
+    for (DepositEvent& event : added.deposits) {
+        event.deposit.sequence = m_deposits.size();
+        m_deposits.push_back(std::move(event));
     }
     m_bundle_events.insert(m_bundle_events.end(), added.bundles.begin(), added.bundles.end());
     while (!m_headers.empty() && m_headers.begin()->first < tip.height - HEADER_WINDOW) m_headers.erase(m_headers.begin());
@@ -284,10 +278,10 @@ void ParentChainView::Update()
             break;
         }
     }
-    // The lowest sequence number whose event is gone or different
-    for (const auto& [sequence, event] : previous) {
-        const auto it{m_events.find(sequence)};
-        if (it == m_events.end() || !it->second.SameAs(event)) {
+    // The lowest deposit number whose deposit is gone or different
+    for (const DepositEvent& event : previous) {
+        const uint64_t sequence{event.deposit.sequence};
+        if (sequence >= m_deposits.size() || !m_deposits[sequence].SameAs(event)) {
             m_changed = std::min(m_changed.value_or(sequence), sequence);
             break;
         }
@@ -315,11 +309,9 @@ std::optional<ParentHeader> ParentChainView::Tip() const
 std::optional<std::pair<Deposit, bool>> ParentChainView::NextDeposit(uint64_t sequence) const
 {
     LOCK(m_mutex);
-    if (!m_tip) return std::nullopt;
-    for (auto it{m_events.lower_bound(sequence)}; it != m_events.end(); ++it) {
-        if (it->second.deposit) return std::pair{*it->second.deposit, Depth(it->second.height) >= m_min_depth};
-    }
-    return std::nullopt;
+    if (!m_tip || sequence >= m_deposits.size()) return std::nullopt;
+    const DepositEvent& event{m_deposits[sequence]};
+    return std::pair{event.deposit, Depth(event.height) >= m_min_depth};
 }
 
 DepositStatus ParentChainView::CheckDeposit(const CTransaction& tx) const
@@ -327,20 +319,17 @@ DepositStatus ParentChainView::CheckDeposit(const CTransaction& tx) const
     const std::optional<uint64_t> sequence{ParseDepositTransaction(tx)};
     if (!sequence) return DepositStatus::MISMATCH;
     LOCK(m_mutex);
-    const auto it{m_events.find(*sequence)};
-    if (it == m_events.end()) return DepositStatus::UNKNOWN;
-    if (!it->second.deposit || MakeDepositTransaction(*it->second.deposit)->GetWitnessHash() != tx.GetWitnessHash()) {
-        return DepositStatus::MISMATCH;
-    }
-    if (Depth(it->second.height) < m_min_depth) return DepositStatus::TOO_SHALLOW;
+    if (*sequence >= m_deposits.size()) return DepositStatus::UNKNOWN;
+    const DepositEvent& event{m_deposits[*sequence]};
+    if (MakeDepositTransaction(event.deposit)->GetWitnessHash() != tx.GetWitnessHash()) return DepositStatus::MISMATCH;
+    if (Depth(event.height) < m_min_depth) return DepositStatus::TOO_SHALLOW;
     return DepositStatus::OK;
 }
 
 bool ParentChainView::IsFinal(uint64_t sequence) const
 {
     LOCK(m_mutex);
-    const auto it{m_events.find(sequence)};
-    return it != m_events.end() && Depth(it->second.height) >= DEPOSIT_FINALITY_DEPTH;
+    return sequence < m_deposits.size() && Depth(m_deposits[sequence].height) >= DEPOSIT_FINALITY_DEPTH;
 }
 
 std::vector<Deposit> ParentChainView::ConfirmedDeposits(uint64_t sequence) const
@@ -348,10 +337,8 @@ std::vector<Deposit> ParentChainView::ConfirmedDeposits(uint64_t sequence) const
     LOCK(m_mutex);
     std::vector<Deposit> res;
     if (!m_tip) return res;
-    for (auto it{m_events.lower_bound(sequence)}; it != m_events.end(); ++it) {
-        if (!it->second.deposit) continue;
-        if (Depth(it->second.height) < m_min_depth) break;
-        res.push_back(*it->second.deposit);
+    for (uint64_t i{sequence}; i < m_deposits.size() && Depth(m_deposits[i].height) >= m_min_depth; ++i) {
+        res.push_back(m_deposits[i].deposit);
     }
     return res;
 }

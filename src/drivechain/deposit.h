@@ -19,24 +19,25 @@
 /**
  * Deposits from the parent chain (ECX), BIP300's M5.
  *
- * A deposit pays into this chain's treasury output on the parent chain, with
- * an OP_RETURN naming an address on this chain.  The parent chain's
- * bip300301_enforcer numbers the slot's treasury outputs from 0 in the order
- * they are created: by deposits, and by withdrawals (M6), which take numbers
- * too.  Each deposit is credited here by a deposit transaction, placed right
- * after the coinbase:
+ * A deposit creates a treasury output of this chain's slot on the parent
+ * chain, followed by an OP_RETURN naming an address on this chain (with
+ * aggregated deposits, its own output, consolidated into the treasury in the
+ * same block).  Deposits are numbered from 0 in the order they are on the
+ * parent chain's best chain, by this chain's view of it (see
+ * ParentChainView), not by the enforcer.  Each deposit is credited here by a
+ * deposit transaction, placed right after the coinbase:
  *
  *   input:   prevout   the treasury output the deposit created on the parent
  *                      chain (so every deposit transaction is unique)
- *            scriptSig OP_RETURN <sequence number>
+ *            scriptSig OP_RETURN <deposit number>
  *   output:  the deposited amount, to the address (or burned in an OP_RETURN
  *            if the address doesn't decode)
  *
  * The transaction is fully determined by the deposit, and not by the parent
  * block holding it, so a parent chain reorg that mines the deposit again
  * leaves it valid.  Nodes check deposit transactions against their view of
- * the parent chain (see parentchain.h).  Deposits are credited in sequence
- * order, skipping none; the UTXO set records the next sequence number in a
+ * the parent chain (see parentchain.h).  Deposits are credited in number
+ * order, skipping none; the UTXO set records the next number in a
  * coin no transaction can spend (see DepositState), so the usual undo data
  * rolls it back on a reorg.
  */
@@ -44,7 +45,8 @@ namespace drivechain {
 
 /** A deposit into this chain's slot on the parent chain.  */
 struct Deposit {
-    /** The treasury output's sequence number in the slot.  */
+    /** Its number: its position among the slot's deposits on the parent
+     *  chain's best chain, from 0.  */
     uint64_t sequence{0};
     /** The treasury output the deposit created on the parent chain.  */
     COutPoint outpoint;
@@ -63,12 +65,12 @@ CScript DepositPayoutScript(std::span<const unsigned char> address);
 /** The deposit transaction that credits `deposit`.  */
 CTransactionRef MakeDepositTransaction(const Deposit& deposit);
 
-/** The sequence number a deposit transaction claims, or nullopt if its
+/** The deposit number a deposit transaction claims, or nullopt if its
  *  scriptSig is malformed.  */
 std::optional<uint64_t> ParseDepositTransaction(const CTransaction& tx);
 
-/** The deposit state recorded in the UTXO set: the sequence number from which
- *  the next deposit is credited.  */
+/** The deposit state recorded in the UTXO set: the number of the next deposit
+ *  to credit (the number credited so far).  */
 struct DepositState {
     uint64_t next_sequence{0};
 
