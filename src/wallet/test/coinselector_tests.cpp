@@ -1263,18 +1263,18 @@ BOOST_AUTO_TEST_CASE(check_max_selection_weight)
     {
         // Scenario 2:
 
-        // The actor starts with 80x 0.5 BTC and 300x 0.1 BTC (70.0 BTC total) unspent outputs
+        // The actor starts with 50x 0.9 BTC and 300x 0.1 BTC (75.0 BTC total) unspent outputs
         // Then tries to spend 49.5 BTC
         // A combination of coins should be selected, such that the created transaction is not too large
         // (SideBoost: Bitcoin uses 400x 0.0625 BTC and 2000x 0.025 BTC, but only
-        // ~214 inputs fit in SideBoost's max standard tx weight)
+        // ~116 inputs fit in SideBoost's max standard tx weight, and this needs at least 95)
 
         // Perform selection
         const auto result = select_coins(
             target, cs_params, cc, [&](CWallet& wallet) {
                 CoinsResult available_coins;
-                for (int j = 0; j < 80; ++j) {
-                    add_coin(available_coins, wallet, CAmount(0.5 * COIN), CFeeRate(0), 144, false, 0, true);
+                for (int j = 0; j < 50; ++j) {
+                    add_coin(available_coins, wallet, CAmount(0.9 * COIN), CFeeRate(0), 144, false, 0, true);
                 }
                 for (int j = 0; j < 300; ++j) {
                     add_coin(available_coins, wallet, CAmount(0.1 * COIN), CFeeRate(0), 144, false, 0, true);
@@ -1284,7 +1284,7 @@ BOOST_AUTO_TEST_CASE(check_max_selection_weight)
             m_node);
 
         BOOST_REQUIRE(result);
-        BOOST_CHECK(has_coin(result->GetInputSet(), CAmount(0.5 * COIN)));
+        BOOST_CHECK(has_coin(result->GetInputSet(), CAmount(0.9 * COIN)));
         BOOST_CHECK(has_coin(result->GetInputSet(), CAmount(0.1 * COIN)));
         // SideBoost: this selection can be close to the limit, where a changeless
         // (BnB) result may use the room otherwise kept for the change output
@@ -1312,7 +1312,7 @@ BOOST_AUTO_TEST_CASE(check_max_selection_weight)
         // No results
         // 1515 inputs * 68 bytes = 103,020 bytes
         // 103,020 bytes * 4 = 412,080 weight, which is above the MAX_STANDARD_TX_WEIGHT of 400,000
-        // (SideBoost: and far above its 58,664)
+        // (SideBoost: and far above its 31,996)
         BOOST_CHECK(!result);
     }
 }

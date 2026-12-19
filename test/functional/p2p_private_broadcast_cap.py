@@ -41,7 +41,7 @@ class PrivateBroadcastCapTest(BitcoinTestFramework):
         # MAX_TRANSACTIONS + OVER_CAP outputs over several parents of
         # OUTPUTS_PER_PARENT outputs each, one per block, each spending its own
         # mature coinbase.
-        OUTPUTS_PER_PARENT = 300
+        OUTPUTS_PER_PARENT = 150
         num_parents = -(-(MAX_TRANSACTIONS + OVER_CAP) // OUTPUTS_PER_PARENT)
         self.generate(wallet, 100 + num_parents)
 

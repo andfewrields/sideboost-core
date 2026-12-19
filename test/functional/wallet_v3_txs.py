@@ -30,10 +30,15 @@ from test_framework.util import (
     JSONRPCException,
 )
 
+from test_framework.blocktools import MAX_STANDARD_TX_WEIGHT
 from test_framework.mempool_util import (
     TRUC_MAX_VSIZE,
     TRUC_CHILD_MAX_VSIZE,
 )
+
+# SideBoost: the max standard tx size (7,999 vB) is below TRUC's 10,000 vB, so
+# it is the limit of TRUC transactions too, and the wallet funds them to it
+TRUC_EFFECTIVE_MAX_VSIZE = min(TRUC_MAX_VSIZE, MAX_STANDARD_TX_WEIGHT // 4)
 
 # sweep alice and bob's wallets and clear the mempool
 def cleanup(func):
@@ -365,7 +370,8 @@ class WalletV3Test(BitcoinTestFramework):
         tx = CTransaction()
         tx.version = 3 # make this a truc tx
         # increase tx weight almost to the max truc size
-        self.bulk_tx(tx, 5, TRUC_MAX_VSIZE - 100)
+        # (SideBoost: the max standard tx size, and within 50 vB of it)
+        self.bulk_tx(tx, 5, TRUC_EFFECTIVE_MAX_VSIZE - 50)
 
         assert_raises_rpc_error(
             -4,
@@ -375,8 +381,15 @@ class WalletV3Test(BitcoinTestFramework):
             {'include_unsafe' : True}
         )
 
+        # SideBoost: a v2 transaction has the same limit here, so it fails too
+        # (Bitcoin: it is funded)
         tx.version = 2
-        self.charlie.fundrawtransaction(tx.serialize_with_witness().hex())
+        assert_raises_rpc_error(
+            -4,
+            "The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs",
+            self.charlie.fundrawtransaction,
+            tx.serialize_with_witness().hex(),
+        )
 
     @cleanup
     def max_tx_child_weight(self):
@@ -531,10 +544,18 @@ class WalletV3Test(BitcoinTestFramework):
     def sendall_truc_weight_limit(self):
         self.log.info("Test that sendall follows truc tx weight limit")
         # SideBoost: 200 outputs (Bitcoin: 300), ~12,800 vB with charlie's
-        # inputs: over the TRUC limit, but within SideBoost's max standard tx size
-        self.charlie.sendall([self.alice.getnewaddress() for _ in range(200)], add_to_wallet=False, version=2)
+        # inputs: over the TRUC limit, and over the max standard tx size,
+        # which is below it here, so a v2 transaction is too large as well
+        # (Bitcoin: the error is only raised if version is 3)
+        assert_raises_rpc_error(
+                -4,
+                "Transaction too large" ,
+                self.charlie.sendall,
+                [self.alice.getnewaddress() for _ in range(200)],
+                add_to_wallet=False,
+                version=2
+            )
 
-        # check that error is only raised if version is 3
         assert_raises_rpc_error(
                 -4,
                 "Transaction too large" ,
@@ -601,6 +622,11 @@ class WalletV3Test(BitcoinTestFramework):
     @cleanup
     def test_spend_third_generation(self):
         self.log.info("Test that we can't spend an unconfirmed TRUC output that already has an unconfirmed parent")
+
+        # SideBoost: consolidate them in a confirmed transaction first, or
+        # generations 1 and 2 would exceed the cluster size limit (7,999 vB)
+        self.charlie.sendall([self.charlie.getnewaddress()])
+        self.generate(self.nodes[0], 1)
 
         # Generation 1: Consolidate all UTXOs into one output using sendall
         self.charlie.sendall([self.charlie.getnewaddress()], version=3)

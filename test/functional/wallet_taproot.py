@@ -371,8 +371,9 @@ class WalletTaprootTest(BitcoinTestFramework):
         )
         # SideBoost: one spend of a 999-key multi_a is ~35,000 WU, so the wallet
         # can't combine several such inputs within the max standard tx weight
-        # (58,664). Use 400 keys, so that up to four inputs still fit.
-        num_keys = min(MAX_PUBKEYS_PER_MULTI_A, 400)
+        # (31,996). Use 100 keys (~3,500 WU), so that the final sweep of up to
+        # nine such inputs still fits.
+        num_keys = min(MAX_PUBKEYS_PER_MULTI_A, 100)
         rnd_pos = random.randrange(num_keys)
         self.do_test(
             "tr(XPUB,multi_a(1,H...,XPRV,H...))",

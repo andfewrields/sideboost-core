@@ -30,7 +30,7 @@ class MempoolLimitTest(BitcoinTestFramework):
         self.setup_clean_chain = True
         self.num_nodes = 1
         self.extra_args = [[
-            "-maxmempool=5",
+            "-maxmempool=2",  # SideBoost: 2 (Bitcoin: 5), see fill_mempool
         ]]
 
     def test_mid_package_eviction_success(self):
@@ -65,12 +65,16 @@ class MempoolLimitTest(BitcoinTestFramework):
         # Series of parents that don't need CPFP and are submitted individually. Each one is large
         # which means in aggregate they could trigger eviction, but child submission should result
         # in them not being evicted
-        # SideBoost: the package must fit in a cluster (a block, ~14.6k vbytes).
-        parent_vsize = 4500
+        # SideBoost: the package must fit in a cluster (the max standard tx
+        # size, 7,999 vbytes), with the child.
+        parent_vsize = 2550
         num_big_parents = 3
         # Need to be large enough to trigger eviction: compare against the
-        # memory still free in the (full) mempool.
-        assert_greater_than(parent_vsize * num_big_parents, current_info["maxmempool"] - current_info["usage"])
+        # memory still free in the (full) mempool.  (SideBoost: the parents
+        # can't be much larger than that space, so count their memory, ~15%
+        # more than their vsize, as fill_mempool's transactions show; the
+        # debug log check below confirms the eviction.)
+        assert_greater_than(parent_vsize * num_big_parents * 115 // 100, current_info["maxmempool"] - current_info["usage"])
 
         big_parent_txids = []
         big_parent_wtxids = []
@@ -264,10 +268,10 @@ class MempoolLimitTest(BitcoinTestFramework):
             entry = node.getmempoolentry(txid)
             worst_feerate_btcvb = min(worst_feerate_btcvb, entry["fees"]["descendant"] / entry["descendantsize"])
         # Needs to be large enough to trigger eviction.  SideBoost: the package
-        # must fit in a cluster (a block, ~14.6k vbytes), so compare against
-        # the memory still free in the (full) mempool rather than a rough
-        # vsize estimate.
-        target_vsize_each = 7000
+        # must fit in a cluster (the max standard tx size, 7,999 vbytes), so
+        # compare against the memory still free in the (full) mempool rather
+        # than a rough vsize estimate.
+        target_vsize_each = 3995
         assert_greater_than(target_vsize_each * 2, node.getmempoolinfo()["maxmempool"] - node.getmempoolinfo()["usage"])
         # Should be a true CPFP: parent's feerate is just below mempool min feerate
         parent_feerate = mempoolmin_feerate - Decimal("0.0000001")  # 0.01 sats/vbyte below min feerate
@@ -276,7 +280,9 @@ class MempoolLimitTest(BitcoinTestFramework):
         # However, when eviction is triggered, these transactions should be at the bottom.
         # This assertion assumes parent and child are the same size.
         miniwallet.rescan_utxos()
-        tx_parent_just_below = miniwallet.create_self_transfer(fee_rate=parent_feerate, target_vsize=target_vsize_each)
+        # (SideBoost: from a confirmed coin, so the package is a cluster of its
+        # own, as it only just fits the cluster size limit)
+        tx_parent_just_below = miniwallet.create_self_transfer(fee_rate=parent_feerate, target_vsize=target_vsize_each, confirmed_only=True)
         tx_child_just_above = miniwallet.create_self_transfer(utxo_to_spend=tx_parent_just_below["new_utxo"], fee_rate=child_feerate, target_vsize=target_vsize_each)
         # This package ranks below the lowest descendant package in the mempool
         package_fee = tx_parent_just_below["fee"] + tx_child_just_above["fee"]
@@ -291,7 +297,7 @@ class MempoolLimitTest(BitcoinTestFramework):
         self.log.info('Test passing a value below the minimum (5 MB) to -maxmempool throws an error')
         self.stop_node(0)
         # SideBoost: the minimum is 40 clusters, and SideBoost's default cluster
-        # limit (14,666 vB) makes it 1 MB, so use Bitcoin's 101 kvB here.
+        # limit (7,999 vB) makes it 0.5 MB, so use Bitcoin's 101 kvB here.
         self.nodes[0].assert_start_raises_init_error(["-maxmempool=4", "-limitclustersize=101"], "Error: -maxmempool must be at least 5 MB")
 
         self.test_mid_package_eviction_success()

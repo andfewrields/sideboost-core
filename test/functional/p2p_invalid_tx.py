@@ -141,7 +141,11 @@ class InvalidTxRequestTest(BitcoinTestFramework):
         orphan_tx_pool = [CTransaction() for _ in range(101)]
         for i in range(len(orphan_tx_pool)):
             orphan_tx_pool[i].vin.append(CTxIn(outpoint=COutPoint(i, 333)))
-            orphan_tx_pool[i].vout.append(CTxOut(nValue=11 * COIN, scriptPubKey=SCRIPT_PUB_KEY_OP_TRUE))
+            # SideBoost: a 10-byte script (Bitcoin: SCRIPT_PUB_KEY_OP_TRUE, 31
+            # bytes), so the 101 orphans (70 bytes each, at least the 65 a
+            # standard transaction needs) fit in the peer's reserved orphanage
+            # weight, which is the max standard tx weight plus 4,000 (35,996)
+            orphan_tx_pool[i].vout.append(CTxOut(nValue=11 * COIN, scriptPubKey=b'\x51\x75' * 4 + b'\x51\x51'))
 
         node.p2ps[0].send_txs_and_test(orphan_tx_pool, node, success=False)
         self.wait_until(lambda: len(node.getorphantxs()) >= 101)

@@ -22,10 +22,10 @@ class FeatureFastpruneTest(BitcoinTestFramework):
         wallet = MiniWallet(self.nodes[0])
         tx = wallet.create_self_transfer()['tx']
         # SideBoost: a block can't exceed the 64 KiB fastprune block file: the
-        # 66,668 WU limit minus the non-witness part (~500 bytes, mostly the
-        # AuxPoW proof, at 4 WU/byte) caps it at ~65,100 bytes.  Use the largest
-        # block that fits instead.
-        annex = b"\x50" + b"\xff" * (0x10000 - 1000)
+        # 40,000 WU limit minus the non-witness part (~500 bytes, mostly the
+        # AuxPoW proof, at 4 WU/byte) caps it at ~38,500 bytes.  Use the largest
+        # block there can be instead.
+        annex = b"\x50" + b"\xff" * (MAX_BLOCK_WEIGHT - 2132)
         tx.wit.vtxinwit[0].scriptWitness.stack.append(annex)
         block_hash = self.generateblock(self.nodes[0], output="raw(55)", transactions=[tx.serialize().hex()])["hash"]
         assert_equal(self.nodes[0].getblockcount(), 201)

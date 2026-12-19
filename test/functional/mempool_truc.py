@@ -19,6 +19,7 @@ from test_framework.wallet import (
     MiniWallet,
 )
 from test_framework.blocktools import (
+    MAX_STANDARD_TX_WEIGHT,
     create_empty_fork,
 )
 
@@ -35,6 +36,8 @@ def cleanup(extra_args=None):
 
             # Clear mempool again after test
             self.generate(self.nodes[0], 1)
+            while self.nodes[0].getrawmempool():  # SideBoost: blocks are small, so it may take several
+                self.generate(self.nodes[0], 1)
             if extra_args is not None:
                 self.restart_node(0)
         return wrapper
@@ -64,13 +67,17 @@ class MempoolTRUC(BitcoinTestFramework):
         self.log.info("Test TRUC-specific maximum transaction vsize")
         tx_v3_heavy = self.wallet.create_self_transfer(target_vsize=TRUC_MAX_VSIZE + 1, version=3)
         assert_greater_than_or_equal(tx_v3_heavy["tx"].get_vsize(), TRUC_MAX_VSIZE)
-        expected_error_heavy = f"TRUC-violation, version=3 tx {tx_v3_heavy['txid']} (wtxid={tx_v3_heavy['wtxid']}) is too big"
-        assert_raises_rpc_error(-26, expected_error_heavy, node.sendrawtransaction, tx_v3_heavy["hex"])
+        # SideBoost: TRUC's limit is above the max standard tx size (7,999 vB),
+        # so a transaction over it is too large for any version, and the
+        # TRUC-specific limit can't be hit (Bitcoin: "TRUC-violation ... is too
+        # big", and a v2 transaction of the same size is accepted)
+        assert_greater_than(TRUC_MAX_VSIZE, MAX_STANDARD_TX_WEIGHT // 4)
+        assert_raises_rpc_error(-26, "tx-size", node.sendrawtransaction, tx_v3_heavy["hex"])
         self.check_mempool([])
 
-        # Ensure we are hitting the TRUC-specific limit and not something else
-        tx_v2_heavy = self.wallet.send_self_transfer(from_node=node, target_vsize=TRUC_MAX_VSIZE + 1, version=2)
-        self.check_mempool([tx_v2_heavy["txid"]])
+        tx_v2_heavy = self.wallet.create_self_transfer(target_vsize=TRUC_MAX_VSIZE + 1, version=2)
+        assert_raises_rpc_error(-26, "tx-size", node.sendrawtransaction, tx_v2_heavy["hex"])
+        self.check_mempool([])
 
     @cleanup()
     def test_truc_acceptance(self):
@@ -217,7 +224,8 @@ class MempoolTRUC(BitcoinTestFramework):
         """
         node = self.nodes[0]
         self.log.info("Test that a decreased cluster count limit also applies to TRUC child")
-        parent_target_vsize = 9990
+        # SideBoost: 7990 (Bitcoin: 9990), under the max standard tx size
+        parent_target_vsize = 7990
         child_target_vsize = 500
         tx_v3_parent_large1 = self.wallet.send_self_transfer(
             from_node=node,
@@ -240,7 +248,8 @@ class MempoolTRUC(BitcoinTestFramework):
         self.generate(node, 1)
 
         self.log.info("Test that a decreased limitclustersize also applies to TRUC child")
-        self.restart_node(0, extra_args=["-limitclustersize=10", "-acceptnonstdtxn=1"])
+        # SideBoost: 8 kvB (Bitcoin: 10), as the parent is smaller
+        self.restart_node(0, extra_args=["-limitclustersize=8", "-acceptnonstdtxn=1"])
         tx_v3_parent_large2 = self.wallet.send_self_transfer(from_node=node, target_vsize=parent_target_vsize, version=3)
         tx_v3_child_large2 = self.wallet.create_self_transfer(utxo_to_spend=tx_v3_parent_large2["new_utxo"], target_vsize=child_target_vsize, version=3)
         # Parent and child are within TRUC limits

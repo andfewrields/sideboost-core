@@ -337,7 +337,9 @@ class MiningTest(BitcoinTestFramework):
     def test_block_max_weight(self):
         self.log.info("Testing default and custom -blockmaxweight startup options.")
 
-        LARGE_TXS_COUNT = 10
+        # SideBoost: 5 (Bitcoin: 10), so one of them is large enough that
+        # dropping it leaves room for 2 normal transactions (see below)
+        LARGE_TXS_COUNT = 5
         LARGE_VSIZE = int(((MAX_BLOCK_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT) / WITNESS_SCALE_FACTOR) / LARGE_TXS_COUNT)
         HIGH_FEERATE = Decimal("0.0003")
 
@@ -359,7 +361,7 @@ class MiningTest(BitcoinTestFramework):
         assert_equal(len(self.nodes[0].getrawmempool()), LARGE_TXS_COUNT + 2)
 
         # Verify the block template includes only the 10 high-fee transactions
-        self.log.info("Testing that the block template includes only the 10 large transactions.")
+        self.log.info(f"Testing that the block template includes only the {LARGE_TXS_COUNT} large transactions.")
         self.verify_block_template(
             expected_tx_count=LARGE_TXS_COUNT,
             expected_weight=MAX_BLOCK_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT,
@@ -371,9 +373,9 @@ class MiningTest(BitcoinTestFramework):
         custom_block_weight = MAX_BLOCK_WEIGHT - 1600
         self.restart_node(0, extra_args=[f"-blockmaxweight={custom_block_weight}"])
 
-        self.log.info("Testing the block template with custom -blockmaxweight to include 9 large and 2 normal transactions.")
+        self.log.info(f"Testing the block template with custom -blockmaxweight to include {LARGE_TXS_COUNT - 1} large and 2 normal transactions.")
         self.verify_block_template(
-            expected_tx_count=11,
+            expected_tx_count=LARGE_TXS_COUNT + 1,
             expected_weight=MAX_BLOCK_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT - 1600,
         )
 
@@ -386,7 +388,7 @@ class MiningTest(BitcoinTestFramework):
         # (SideBoost: transaction sizes are whole vbytes, so this can't be exact.)
         assert_greater_than_or_equal(self.nodes[0].getmempoolinfo()['bytes'] * WITNESS_SCALE_FACTOR, MAX_BLOCK_WEIGHT)
 
-        self.log.info("Testing that the block template includes only 10 transactions and cannot reach full block weight.")
+        self.log.info(f"Testing that the block template includes only {LARGE_TXS_COUNT} transactions and cannot reach full block weight.")
         self.verify_block_template(
             expected_tx_count=LARGE_TXS_COUNT,
             expected_weight=MAX_BLOCK_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT,
@@ -396,7 +398,7 @@ class MiningTest(BitcoinTestFramework):
         # Lowering the -blockreservedweight by 4000 will allow for two more transactions.
         self.restart_node(0, extra_args=["-blockreservedweight=4000"])
         self.verify_block_template(
-            expected_tx_count=12,
+            expected_tx_count=LARGE_TXS_COUNT + 2,
             expected_weight=MAX_BLOCK_WEIGHT - 4000,
         )
 

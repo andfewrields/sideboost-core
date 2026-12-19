@@ -31,7 +31,7 @@ from test_framework.wallet import MiniWallet
 
 
 # SideBoost: the node reserves enough of the target to relay a day's blocks
-# (8,640 blocks of up to 66,668 bytes, as Bitcoin's 144 of 4 MB), but this test's
+# (8,640 blocks of up to 40,000 bytes, as Bitcoin's 144 of 4 MB), but this test's
 # blocks are only ~14 KB, too small to use up such a target. So the test moves
 # the clock to near the end of each 24-hour cycle, which shrinks the reserve to
 # CYCLE_TIME_LEFT's blocks, and uses a smaller target (Bitcoin: 800 MB).

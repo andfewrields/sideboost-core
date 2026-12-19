@@ -46,7 +46,7 @@ TRACEPOINT_SEMAPHORE(coin_selection, aps_create_tx_internal);
 namespace wallet {
 /** Maximum number of outputs in an OutputGroup: Bitcoin's 100, scaled like the
  *  chain's max standard tx weight, so a full group of legacy inputs (~15% of a
- *  max-size transaction on Bitcoin) always fits in a transaction (SideBoost: 15). */
+ *  max-size transaction on Bitcoin) always fits in a transaction (SideBoost: 8). */
 static size_t OutputGroupMaxEntries()
 {
     const int64_t max_tx_weight{GetMaxStandardTxWeight(Params().GetConsensus())};

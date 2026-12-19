@@ -21,10 +21,10 @@ class BlockstoreReindexTest(BitcoinTestFramework):
 
     def reindex_readonly(self):
         self.log.debug("Generate blocks big enough to start second block file")
-        # SideBoost: one block can't hold 64 KiB of non-witness data (66,668 WU
+        # SideBoost: one block can't hold 64 KiB of non-witness data (40,000 WU
         # limit), so mine several smaller ones until the second file appears.
-        opreturn = "6a4d983a"  # OP_RETURN OP_PUSHDATA2 15000
-        nulldata = 15000 * "ff"
+        opreturn = "6a4d4c1d"  # OP_RETURN OP_PUSHDATA2 7500
+        nulldata = 7500 * "ff"
         while not (self.nodes[0].chain_path / "blocks" / "blk00001.dat").exists():
             self.generateblock(self.nodes[0], output=f"raw({opreturn}{nulldata})", transactions=[])
         block_count = self.nodes[0].getblockcount()

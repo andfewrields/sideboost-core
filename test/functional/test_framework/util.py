@@ -666,9 +666,10 @@ def check_node_connections(*, node, num_in, num_out):
 def gen_return_txouts():
     from .messages import CTxOut
     from .script import CScript, OP_RETURN
-    # SideBoost: sized so the transaction (~14.1 kvB) still fits in a block.
-    txouts = [CTxOut(nValue=0, scriptPubKey=CScript([OP_RETURN, b'\x01'*14000]))]
-    assert_equal(sum([len(txout.serialize()) for txout in txouts]), 14015)
+    # SideBoost: sized so the transaction (~7.6 kvB) still fits in a block
+    # and is under the max standard tx weight (31,996 WU, 7,999 vB).
+    txouts = [CTxOut(nValue=0, scriptPubKey=CScript([OP_RETURN, b'\x01'*7500]))]
+    assert_equal(sum([len(txout.serialize()) for txout in txouts]), 7515)
     return txouts
 
 
@@ -690,7 +691,7 @@ def create_lots_of_big_transactions(mini_wallet, node, fee, tx_batch_size, txout
 
 
 def mine_large_block(test_framework, mini_wallet, node):
-    # generate a ~14k transaction, which nearly fills a SideBoost block
+    # generate a ~7.6k transaction, which fills most of a SideBoost block
     txouts = gen_return_txouts()
     fee = 100 * node.getnetworkinfo()["relayfee"]
     create_lots_of_big_transactions(mini_wallet, node, fee, 1, txouts)

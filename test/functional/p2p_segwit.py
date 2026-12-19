@@ -899,8 +899,8 @@ class SegWitTest(BitcoinTestFramework):
         # The witness script will be a bunch of OP_2DROP's, followed by OP_TRUE.
         # This should give us plenty of room to tweak the spending tx's
         # virtual size.
-        # SideBoost: sized for 66,668 WU blocks (Bitcoin: 200 drops, 50 outputs).
-        NUM_DROPS = 75  # 201 max ops per script!
+        # SideBoost: sized for 40,000 WU blocks (Bitcoin: 200 drops, 50 outputs).
+        NUM_DROPS = 40  # 201 max ops per script!
         NUM_OUTPUTS = 2
 
         witness_script = CScript([OP_2DROP] * NUM_DROPS + [OP_TRUE])
@@ -1701,8 +1701,8 @@ class SegWitTest(BitcoinTestFramework):
 
         # SideBoost: consolidate in chunks first, as a transaction spending all
         # of temp_utxos doesn't fit in a block.
-        while len(temp_utxos) > 150:
-            chunk, temp_utxos = temp_utxos[:150], temp_utxos[150:]
+        while len(temp_utxos) > 100:
+            chunk, temp_utxos = temp_utxos[:100], temp_utxos[100:]
             tx = CTransaction()
             tx.vout = [CTxOut(sum(i.nValue for i in chunk), script_pubkey)]
             for index, i in enumerate(chunk):
@@ -1872,6 +1872,8 @@ class SegWitTest(BitcoinTestFramework):
         test_transaction_acceptance(self.nodes[0], self.test_node, p2sh_txs[3], True, True)
 
         self.generate(self.nodes[0], 1)  # Mine and clean up the mempool of non-standard node
+        while self.nodes[0].getrawmempool():  # SideBoost: blocks are small, so it may take several
+            self.generate(self.nodes[0], 1)
         # Valid but non-standard transactions in a block should be accepted by standard node
         self.sync_blocks()
         assert_equal(len(self.nodes[0].getrawmempool()), 0)
@@ -1884,8 +1886,8 @@ class SegWitTest(BitcoinTestFramework):
         """Test sigop counting is correct inside witnesses."""
 
         # Keep this under MAX_OPS_PER_SCRIPT (201)
-        # SideBoost: 166 checksigs (Bitcoin: 193), so the 1332 block sigops
-        # leave a remainder under 100.
+        # SideBoost: 166 checksigs (Bitcoin: 193), so the 800 block sigops
+        # leave a remainder (2) under 100.
         witness_script = CScript([OP_TRUE, OP_IF, OP_TRUE, OP_ELSE] + [OP_CHECKMULTISIG] * 5 + [OP_CHECKSIG] * 166 + [OP_ENDIF])
         script_pubkey = script_to_p2wsh_script(witness_script)
 

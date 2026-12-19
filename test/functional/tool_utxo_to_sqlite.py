@@ -109,7 +109,9 @@ class UtxoToSqliteTest(BitcoinTestFramework):
                 script_to_p2wsh_script(key_to_p2pkh_script(pubkey)),
                 output_key_to_p2tr_script(pubkey[1:]),
                 PAY_TO_ANCHOR,
-                CScript([CScriptOp.encode_op_n(i)]*(1000*i)),  # large script (up to 10000 bytes)
+                # SideBoost: up to 7000 bytes (Bitcoin: 10000), as a transaction
+                # must fit in a block (and be standard: 7,999 vB)
+                CScript([CScriptOp.encode_op_n(i)]*(700*i)),  # large script (up to 7000 bytes)
             )
 
             # create outputs and mine them in a block

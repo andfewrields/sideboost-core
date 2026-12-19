@@ -122,14 +122,12 @@ class FullBlockTest(BitcoinTestFramework):
         min_invalid_script = CScript([b'\x01' * MAX_SCRIPT_ELEMENT_SIZE] * 19 + [b'\x01' * 63])
         assert_equal(len(min_invalid_script), MAX_SCRIPT_SIZE + 1)
 
-        # SideBoost: one script per block, as both don't fit in one
-        # (min_invalid_script goes in the first maturity buffer block).
-        b0 = self.next_block(0, additional_output_scripts=[max_valid_script])
+        # SideBoost: neither script fits in a block: an output of 10,000 bytes
+        # is ~40,000 WU, the whole block weight limit.  So they aren't added
+        # (Bitcoin adds both to b0), nor spent below.
+        b0 = self.next_block(0)
         self.save_spendable_output()
         self.send_blocks([b0])
-
-        # Will test spending once possibly-mature
-        max_size_spendable_output = CTxIn(COutPoint(b0.vtx[0].txid_int, 1))
 
         # These constants chosen specifically to trigger an immature coinbase spend
         # at a certain time below.
@@ -139,23 +137,11 @@ class FullBlockTest(BitcoinTestFramework):
         # Allow the block to mature
         blocks = []
         for i in range(NUM_BUFFER_BLOCKS_TO_GENERATE):
-            blocks.append(self.next_block(f"maturitybuffer.{i}", additional_output_scripts=[] if i else [min_invalid_script]))
+            blocks.append(self.next_block(f"maturitybuffer.{i}"))
             self.save_spendable_output()
         self.send_blocks(blocks)
-        min_size_unspendable_output = CTxIn(COutPoint(blocks[0].vtx[0].txid_int, 1))
 
-        # MAX_SCRIPT_SIZE testing now that coins are mature
-        tx = CTransaction()
-        tx.vin.append(max_size_spendable_output)
-        tx.vout.append(CTxOut(0, CScript([])))
-        block = self.generateblock(self.nodes[0], output="raw(55)", transactions=[tx.serialize().hex()])
-        assert_equal(block["hash"], self.nodes[0].getbestblockhash())
-        self.nodes[0].invalidateblock(block["hash"])
-        assert_equal(self.nodes[0].getrawmempool(), [])
-
-        # MAX_SCRIPT_SIZE + 1 wasn't added to the utxo set
-        tx.vin[0] = min_size_unspendable_output
-        assert_raises_rpc_error(-25, f'TestBlockValidity failed: bad-txns-inputs-missingorspent, CheckTxInputs: inputs missing/spent in transaction {tx.txid_hex}', self.generateblock, self.nodes[0],  output="raw(55)", transactions=[tx.serialize().hex()])
+        # SideBoost: no MAX_SCRIPT_SIZE testing here (see b0)
 
         # collect spendable outputs now to avoid cluttering the code later on
         out = []

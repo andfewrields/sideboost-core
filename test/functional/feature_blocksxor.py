@@ -29,8 +29,10 @@ class BlocksXORTest(BitcoinTestFramework):
         self.log.info("Mine some blocks, to create multiple blk*.dat/rev*.dat files")
         node = self.nodes[0]
         wallet = MiniWallet(node)
-        for _ in range(5):
-            wallet.send_self_transfer(from_node=node, target_vsize=14000)  # SideBoost: Bitcoin uses 20000
+        # SideBoost: 10 blocks of 7,500 vB transactions (Bitcoin: 5 of 20000), as
+        # they must fit in a block
+        for _ in range(10):
+            wallet.send_self_transfer(from_node=node, target_vsize=7500)
             self.generate(wallet, 1)
 
         block_files = list(node.blocks_path.glob('blk[0-9][0-9][0-9][0-9][0-9].dat'))

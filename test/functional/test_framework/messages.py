@@ -80,13 +80,18 @@ BLOCK_SPACING = 10
 BITCOIN_BLOCK_SPACING = 10 * 60
 
 
+# SideBoost's blocks allow 60% of Bitcoin's throughput per unit of time
+BLOCK_LIMIT_SHARE = (3, 5)
+
+
 def scale_block_limit(bitcoin_limit):
-    unit = BITCOIN_BLOCK_SPACING * WITNESS_SCALE_FACTOR
-    return min(bitcoin_limit, (2 * bitcoin_limit * BLOCK_SPACING + unit) // (2 * unit) * WITNESS_SCALE_FACTOR)
+    num, den = BLOCK_LIMIT_SHARE
+    unit = BITCOIN_BLOCK_SPACING * den * WITNESS_SCALE_FACTOR
+    return min(bitcoin_limit, (2 * bitcoin_limit * BLOCK_SPACING * num + unit) // (2 * unit) * WITNESS_SCALE_FACTOR)
 
 
-MAX_BLOCK_WEIGHT = scale_block_limit(4_000_000)  # SideBoost: 66,668
-MAX_BLOCK_SIGOPS_COST = scale_block_limit(80_000)  # SideBoost: 1,332
+MAX_BLOCK_WEIGHT = scale_block_limit(4_000_000)  # SideBoost: 40,000
+MAX_BLOCK_SIGOPS_COST = scale_block_limit(80_000)  # SideBoost: 800
 
 DEFAULT_ANCESTOR_LIMIT = 25    # default max number of in-mempool ancestors
 DEFAULT_DESCENDANT_LIMIT = 25  # default max number of in-mempool descendants

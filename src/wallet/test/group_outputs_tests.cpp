@@ -118,7 +118,8 @@ BOOST_AUTO_TEST_CASE(outputs_grouping_tests)
     // 2) if partial spends is not enabled --> must be grouped into a single OutputGroup
     // #################################################################################
 
-    unsigned long GROUP_SIZE = 10;
+    // SideBoost: 5 (Bitcoin: 10), so a group stays under OUTPUT_GROUP_MAX_ENTRIES (8)
+    unsigned long GROUP_SIZE = 5;
     const CTxDestination dest = *Assert(wallet->GetNewDestination(OutputType::BECH32, ""));
     for (unsigned long i = 0; i < GROUP_SIZE; i++) {
         addCoin(group_verifier.coins_pool, *wallet, dest, 10 * COIN, /*is_from_me=*/true);
@@ -207,9 +208,9 @@ BOOST_AUTO_TEST_CASE(outputs_grouping_tests)
     // ###########################################################################################
 
     const CTxDestination dest7 = *Assert(wallet->GetNewDestination(OutputType::BECH32, ""));
-    // SideBoost: OUTPUT_GROUP_MAX_ENTRIES is 15 (Bitcoin: 100), scaled with the max standard tx weight
-    uint16_t NUM_SINGLE_ENTRIES = 16;
-    for (unsigned long i = 0; i < NUM_SINGLE_ENTRIES; i++) { // OUTPUT_GROUP_MAX_ENTRIES{15}
+    // SideBoost: OUTPUT_GROUP_MAX_ENTRIES is 8 (Bitcoin: 100), scaled with the max standard tx weight
+    uint16_t NUM_SINGLE_ENTRIES = 9;
+    for (unsigned long i = 0; i < NUM_SINGLE_ENTRIES; i++) { // OUTPUT_GROUP_MAX_ENTRIES{8}
         addCoin(group_verifier.coins_pool, *wallet, dest7, 9 * COIN, /*is_from_me=*/true);
     }
 

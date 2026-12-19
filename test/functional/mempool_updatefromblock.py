@@ -86,7 +86,11 @@ class MempoolUpdateFromBlockTest(BitcoinTestFramework):
                 from_node=self.nodes[0],
                 utxos_to_spend=inputs,
                 num_outputs=n_outputs,
-                fee_per_output=ceil(fee / n_outputs)
+                # SideBoost: each transaction pays 1,000 sat less than the one
+                # before, so none outpays its parent and each is its own chunk; a
+                # chunk of several of these ~2.7 kvB transactions could be too
+                # large for a block, and never be mined
+                fee_per_output=ceil((fee - 1_000 * i) / n_outputs)
             )
             tx_id.append(new_tx['txid'])
             tx_size.append(new_tx['tx'].get_vsize())
@@ -129,9 +133,9 @@ class MempoolUpdateFromBlockTest(BitcoinTestFramework):
 
         # Generate coins for the hundreds of transactions we will make.
         # SideBoost: parents must fit in a block (one per block), so it takes
-        # ~1,400 of them and as many blocks to exceed the disconnect pool limit
+        # ~2,700 of them and as many blocks to exceed the disconnect pool limit
         # (Bitcoin: 100,000 vbyte parents, under 60 blocks).
-        parent_target_vsize = 14_000
+        parent_target_vsize = 7_500
         num_parents = MAX_DISCONNECTED_TX_POOL_BYTES // parent_target_vsize + 1
         wallet = MiniWallet(self.nodes[0])
         self.generate_with_mocktime(wallet, num_parents + 100)
@@ -146,10 +150,11 @@ class MempoolUpdateFromBlockTest(BitcoinTestFramework):
         small_child_txs = []
         aggregate_serialized_size = 0
         while aggregate_serialized_size < MAX_DISCONNECTED_TX_POOL_BYTES:
-            # Mine parents in FIFO order via fee ordering (SideBoost: starting
-            # higher, as there are ~1,400 parents)
-            large_std_txs.append(wallet.create_self_transfer(target_vsize=parent_target_vsize, fee=Decimal("0.03000000") - (Decimal("0.00001000") * len(large_std_txs))))
-            small_child_txs.append(wallet.create_self_transfer(utxo_to_spend=large_std_txs[-1]['new_utxo']))
+            # Mine parents in FIFO order via fee ordering (SideBoost: 1 sat
+            # apart from 4,500 sat, as there are ~2,700 parents, and the last
+            # ones spend coinbases from after ~20 regtest halvings)
+            large_std_txs.append(wallet.create_self_transfer(target_vsize=parent_target_vsize, fee=Decimal("0.00004500") - (Decimal("0.00000001") * len(large_std_txs))))
+            small_child_txs.append(wallet.create_self_transfer(utxo_to_spend=large_std_txs[-1]['new_utxo'], fee=Decimal("0.00000200")))  # SideBoost: fee, see above
             # Slight underestimate of dynamic cost, so we'll be over during reorg
             aggregate_serialized_size += len(large_std_txs[-1]["tx"].serialize())
 
@@ -184,7 +189,7 @@ class MempoolUpdateFromBlockTest(BitcoinTestFramework):
         assert_equal(parent_presence, [tx["txid"] in mempool for tx in small_child_txs])
         assert_equal(parent_presence, [True] * expected_parent_count + [False] * (len(large_std_txs) - expected_parent_count))
 
-        # SideBoost: the remaining ~1,400 parents would take as many blocks to
+        # SideBoost: the remaining ~2,700 parents would take as many blocks to
         # mine (on Bitcoin the next test's 101 blocks clear them), so restart
         # with an empty mempool instead.
         mocktime = self.nodes[0].mocktime

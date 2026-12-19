@@ -352,8 +352,8 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
         # are standard since v30
         tx = tx_from_hex(raw_tx_reference)
         tx.vout.append(CTxOut(0, CScript([OP_RETURN, b'\xff'])))
-        # (SideBoost: 14000 bytes rather than 50000, so the tx fits in a block)
-        tx.vout.append(CTxOut(0, CScript([OP_RETURN, b'\xff' * 14000])))
+        # (SideBoost: 7000 bytes rather than 50000, so the tx fits in a block)
+        tx.vout.append(CTxOut(0, CScript([OP_RETURN, b'\xff' * 7000])))
 
         self.check_mempool_result(
             result_expected=[{'txid': tx.txid_hex, 'allowed': True, 'vsize_adjusted': tx.get_vsize(), 'vsize': tx.get_vsize(), 'vsize_bip141': tx.get_vsize(), 'fees': {'base': Decimal('0.05')}}],

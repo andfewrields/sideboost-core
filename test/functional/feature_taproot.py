@@ -1083,7 +1083,9 @@ def spenders_taproot_active():
     # Test that pushing a MAX_SCRIPT_ELEMENT_SIZE byte stack element is valid, but one longer is not.
     add_spender(spenders, "tapscript/pushmaxlimit", leaf="t25", **common, **SINGLE_SIG, failure={"leaf": "t26"}, **ERR_PUSH_SIZE)
     # Test that 999-key multisig works (but 1000 keys trigger stack size limits)
-    add_spender(spenders, "tapscript/bigmulti", leaf="t33", **common, inputs=big_spend_inputs, num=999, failure={"leaf": "t34", "num": 1000}, **ERR_STACK_SIZE)
+    # (SideBoost: non-standard, as its ~36,000 WU exceed the max standard tx
+    # weight, 31,996, though it fits in a block)
+    add_spender(spenders, "tapscript/bigmulti", leaf="t33", **common, standard=False, inputs=big_spend_inputs, num=999, failure={"leaf": "t34", "num": 1000}, **ERR_STACK_SIZE)
     # Test that the CLEANSTACK rule is consensus critical in tapscript
     add_spender(spenders, "tapscript/cleanstack", leaf="t36", tap=tap, inputs=[b'\x01'], failure={"inputs": [b'\x01', b'\x01']}, **ERR_CLEANSTACK)
 
@@ -1284,7 +1286,8 @@ def spenders_taproot_active():
     for _ in range(10):
         # Construct a script with 700 checksig operations (7 sighash types, each 100 times),
         # randomly ordered and interleaved with 100 OP_CODESEPARATORS.
-        ops = [0, 1, 2, 3, 0x81, 0x82, 0x83, -1] * 100
+        # (SideBoost: 350 and 50, so the spend, ~24,000 WU, fits in a block)
+        ops = [0, 1, 2, 3, 0x81, 0x82, 0x83, -1] * 50
         # Make sure no OP_CODESEPARATOR appears last.
         while True:
             random.shuffle(ops)
@@ -1625,7 +1628,7 @@ class TaprootTest(BitcoinTestFramework):
                     fail = fn(tx, i, [utxo.output for utxo in input_utxos], False)
                 input_data.append((fail, success))
 
-            # SideBoost: some spenders are large (up to ~47,000 WU), so a combination
+            # SideBoost: some spenders are large (up to ~24,000 WU), so a combination
             # of them may not fit in a standard transaction or a block. Put the inputs
             # back and pick others (a single spender always fits).
             for i in range(len(input_utxos)):

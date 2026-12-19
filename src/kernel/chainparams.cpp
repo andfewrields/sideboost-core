@@ -127,13 +127,18 @@ static constexpr int64_t BITCOIN_BLOCK_SPACING{10 * 60};
     size), not a time: the window lasts this many block intervals.  */
 static constexpr int64_t SIDEBOOST_DIFFICULTY_WINDOW{500};
 
-/** A Bitcoin per-block limit scaled to a block interval, in proportion,
-    rounded to the nearest multiple of WITNESS_SCALE_FACTOR, and never above
-    Bitcoin's (the global constants size buffers and DoS limits).  */
+/** The share of Bitcoin's throughput per unit of time SideBoost's blocks
+    allow: 60%.  */
+static constexpr int64_t BLOCK_LIMIT_SHARE_NUM{3};
+static constexpr int64_t BLOCK_LIMIT_SHARE_DEN{5};
+/** A Bitcoin per-block limit scaled to a block interval, in proportion, and
+    to BLOCK_LIMIT_SHARE, rounded to the nearest multiple of
+    WITNESS_SCALE_FACTOR, and never above Bitcoin's (the global constants size
+    buffers and DoS limits).  */
 static constexpr int64_t ScaleBlockLimit(int64_t bitcoin_limit, int64_t spacing)
 {
-    const int64_t unit{BITCOIN_BLOCK_SPACING * WITNESS_SCALE_FACTOR};
-    const int64_t scaled{(2 * bitcoin_limit * spacing + unit) / (2 * unit) * WITNESS_SCALE_FACTOR};
+    const int64_t unit{BITCOIN_BLOCK_SPACING * BLOCK_LIMIT_SHARE_DEN * WITNESS_SCALE_FACTOR};
+    const int64_t scaled{(2 * bitcoin_limit * spacing * BLOCK_LIMIT_SHARE_NUM + unit) / (2 * unit) * WITNESS_SCALE_FACTOR};
     return std::min(bitcoin_limit, scaled);
 }
 /** Coinbase maturity: a quarter of Bitcoin's time (100 blocks).  */
@@ -153,9 +158,9 @@ static constexpr int BlocksToKeep(int64_t spacing)
 {
     return static_cast<int>(MIN_TIME_TO_KEEP / spacing);
 }
-static_assert(ScaleBlockLimit(MAX_BLOCK_WEIGHT, 10) == 66'668);
-static_assert(ScaleBlockLimit(MAX_BLOCK_SIGOPS_COST, 10) == 1'332);
-static_assert(ScaleBlockLimit(MAX_BLOCK_WEIGHT, BITCOIN_BLOCK_SPACING) == int64_t{MAX_BLOCK_WEIGHT});
+static_assert(ScaleBlockLimit(MAX_BLOCK_WEIGHT, 10) == 40'000);
+static_assert(ScaleBlockLimit(MAX_BLOCK_SIGOPS_COST, 10) == 800);
+static_assert(ScaleBlockLimit(MAX_BLOCK_WEIGHT, BITCOIN_BLOCK_SPACING) == int64_t{MAX_BLOCK_WEIGHT} * 3 / 5);
 static_assert(CoinbaseMaturity(10) == 1'500);
 static_assert(MaxFutureBlockTime(10) == 5 * 60);
 static_assert(BlocksToKeep(10) == 17'280);
@@ -212,8 +217,8 @@ static void SetSideBoostConsensus(Consensus::Params& consensus)
     consensus.nInitialSubsidy = 0;
     /* 1,500 blocks at 10 s: ~4.2 hours, a quarter of Bitcoin's ~16.7.  */
     consensus.nCoinbaseMaturity = CoinbaseMaturity(SIDEBOOST_BLOCK_SPACING);
-    /* Bitcoin's limits scaled to the block interval (1/60 at 10 s:
-       66,668 WU and 1,332).  */
+    /* Bitcoin's limits scaled to the block interval and to 60% of its
+       throughput (1/100 at 10 s: 40,000 WU and 800).  */
     consensus.nMaxBlockWeight = static_cast<unsigned int>(ScaleBlockLimit(MAX_BLOCK_WEIGHT, SIDEBOOST_BLOCK_SPACING));
     consensus.nMaxBlockSigOpsCost = ScaleBlockLimit(MAX_BLOCK_SIGOPS_COST, SIDEBOOST_BLOCK_SPACING);
     /* Deposits from ECX sidechain slot 83 (0x53, "S"), on each network

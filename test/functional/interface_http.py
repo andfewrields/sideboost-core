@@ -812,14 +812,16 @@ class HTTPBasicsTest (BitcoinTestFramework):
         # Request the big block JSON once to check its size and establish the connection
         URI = f"/rest/block/{big_block_hash}.json"
         response_body_size = len(conn.get(URI).read())
-        # SideBoost: blocks are small (~116 kB of JSON rather than over 7 MiB);
+        # SideBoost: blocks are small (~64 kB of JSON rather than over 7 MiB);
         # what matters is that the unread responses far exceed MAX_BODY_SIZE.
-        assert response_body_size > 64 * 1024, f"Big block JSON response size is {response_body_size} bytes"
+        assert response_body_size > 48 * 1024, f"Big block JSON response size is {response_body_size} bytes"
 
         # Prepare a batch of requests. We want to fill up at
         # least one server-side read operation (about 65kB, see HTTPRemoteClient::Receive()).
         single_req = f"GET {URI} HTTP/1.1\r\nHost: somehost\r\n\r\n"
-        num_req = 0x10000 // len(single_req)
+        # SideBoost: two reads' worth, as with small responses the server
+        # may handle most of one read's requests before it stalls
+        num_req = 2 * 0x10000 // len(single_req)
         assert num_req * response_body_size > MAX_BODY_SIZE
         batch = single_req * num_req
         self.log.info(f"Sending {num_req} big block JSON requests")
@@ -835,11 +837,13 @@ class HTTPBasicsTest (BitcoinTestFramework):
         # Expect progress to stall after a few seconds.
         count = 0
         prev_count = -1
-        # SideBoost: with ~290 small responses (rather than a few large ones)
-        # the server may stop a response or two short of MAX_BODY_SIZE //
-        # response_body_size, so only require most of it.  At ~20 responses
-        # per second, a 5 s pause still means it was throttled.
-        min_count = MAX_BODY_SIZE // response_body_size * 9 // 10
+        # SideBoost: with small responses (rather than a few large ones) the
+        # server may stop before its send buffer exceeds MAX_BODY_SIZE: it
+        # doesn't read more requests while it has data to send, so it stops
+        # once it has answered those it read (~290) before the client stopped
+        # draining.  At ~20 responses per second, any 5 s pause after some
+        # progress means it was throttled.
+        min_count = 0
 
         def progress_stalled():
             nonlocal count, prev_count
@@ -855,8 +859,8 @@ class HTTPBasicsTest (BitcoinTestFramework):
 
         # Large enough interval, to ensure throttling occurred, rather than
         # merely slow JSON serialization.
-        # (SideBoost: ~290 small responses fill MAX_BODY_SIZE rather than a few
-        # large ones, which takes about a minute, so allow longer)
+        # (SideBoost: it takes a few hundred small responses rather than a few
+        # large ones, which can take about a minute, so allow longer)
         self.wait_until(progress_stalled, check_interval=5, timeout=180)
 
         # Drain the responses that were handled up to the stall point,

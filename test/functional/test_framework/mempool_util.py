@@ -62,7 +62,7 @@ def fill_mempool(test_framework, node, *, tx_sync_fun=None):
     """Fill mempool until eviction.
 
     Allows for simpler testing of scenarios with floating mempoolminfee > minrelay
-    Requires -maxmempool=5.
+    Requires -maxmempool=2 (SideBoost; Bitcoin: 5).
     To avoid unintentional tx dependencies, the mempool filling txs are created with a
     tagged ephemeral miniwallet instance.
     """
@@ -71,9 +71,14 @@ def fill_mempool(test_framework, node, *, tx_sync_fun=None):
     minrelayfee = node.getnetworkinfo()['relayfee']
 
     tx_batch_size = 1
-    # SideBoost: transactions must fit in a block, so they are ~14k vbytes
-    # instead of ~65k, and it takes more of them to fill the mempool.
-    num_of_batches = 330
+    # SideBoost: transactions must fit in a block, so they are ~7.6k vbytes
+    # (~8.7 kB of memory) instead of ~65k, and it takes more of them to fill
+    # the mempool; to keep that to a few hundred (each takes a block, and
+    # their rewards shrink with each regtest halving), the mempool is 2 MB
+    # rather than 5.  240 of them is ~2.08 MB, and eviction must begin in the
+    # last 23, ~200 kB as in Bitcoin's last 3.
+    num_of_batches = 240
+    num_of_last_batches = 23
     # Generate UTXOs to flood the mempool
     # 1 to create a tx initially that will be evicted from the mempool later
     # num_of_batches transactions each with a fee rate higher than the previous one
@@ -98,17 +103,17 @@ def fill_mempool(test_framework, node, *, tx_sync_fun=None):
         del confirmed_utxos[:tx_batch_size]
 
     # Increase the tx fee rate to give the subsequent transactions a higher priority in the mempool
-    # The tx has an approx. vsize of 14k, i.e. multiplying the previous fee rate (in sats/kvB)
-    # by 28 should result in a fee that corresponds to 2x of that fee rate
-    base_fee = minrelayfee * 28
+    # The tx has an approx. vsize of 7.6k, i.e. multiplying the previous fee rate (in sats/kvB)
+    # by 15 should result in a fee that corresponds to 2x of that fee rate
+    base_fee = minrelayfee * 15
     batch_fees = [(i + 1) * base_fee for i in range(num_of_batches)]
 
     test_framework.log.debug("Fill up the mempool with txs with higher fee rate")
-    for fee in batch_fees[:-3]:
+    for fee in batch_fees[:-num_of_last_batches]:
         send_batch(fee)
     tx_sync_fun() if tx_sync_fun else test_framework.sync_mempools()  # sync before any eviction
     assert_equal(node.getmempoolinfo()["mempoolminfee"], minrelayfee)
-    for fee in batch_fees[-3:]:
+    for fee in batch_fees[-num_of_last_batches:]:
         send_batch(fee)
     tx_sync_fun() if tx_sync_fun else test_framework.sync_mempools()  # sync after all evictions
 
@@ -133,7 +138,7 @@ def create_large_orphan():
     # Nonexistent UTXO
     tx.vin = [CTxIn(COutPoint(random.randrange(1 << 256), random.randrange(1, 100)))]
     tx.wit.vtxinwit = [CTxInWitness()]
-    # Just under the max standard tx weight (SideBoost: 58,664 rather than 400,000)
+    # Just under the max standard tx weight (SideBoost: 31,996 rather than 400,000)
     tx.wit.vtxinwit[0].scriptWitness.stack = [CScript(b'X' * (MAX_STANDARD_TX_WEIGHT - 1000))]
     tx.vout = [CTxOut(100, CScript([OP_RETURN, b'a' * 20]))]
     return tx

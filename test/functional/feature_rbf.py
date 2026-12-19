@@ -213,9 +213,9 @@ class ReplaceByFeeTest(BitcoinTestFramework):
 
         fee = int(0.00001 * COIN)
         n = DEFAULT_CLUSTER_LIMIT
-        # SideBoost: 2 outputs per tx (Bitcoin: 5), so the tree fits in the
-        # cluster size limit (a block's capacity)
-        tree_txs = list(branch(tx0_outpoint, initial_nValue, n, tree_width=2, fee=fee))
+        # SideBoost: 1 output per tx (Bitcoin: 5), so the tree, a chain here,
+        # fits in the cluster size limit (the max standard tx size)
+        tree_txs = list(branch(tx0_outpoint, initial_nValue, n, tree_width=1, fee=fee))
         assert_equal(len(tree_txs), n)
 
         # Attempt double-spend, will fail because too little fee paid
@@ -336,7 +336,7 @@ class ReplaceByFeeTest(BitcoinTestFramework):
     def test_new_unconfirmed_input_with_low_feerate(self):
         """Replacements that add new unconfirmed inputs are allowed, but must pass the feerate diagram check"""
         confirmed_utxos = [self.make_utxo(self.nodes[0], int(1.1 * COIN)) for _ in range(3)]
-        large_low_feerate = self.wallet.create_self_transfer(utxo_to_spend=confirmed_utxos[0], target_vsize=10000, fee=Decimal("0.00010000"))
+        large_low_feerate = self.wallet.create_self_transfer(utxo_to_spend=confirmed_utxos[0], target_vsize=7000, fee=Decimal("0.00010000"))  # SideBoost: 7000 (Bitcoin: 10000), under the max standard tx size
         self.nodes[0].sendrawtransaction(large_low_feerate['hex'])
         unconfirmed_utxo = large_low_feerate['new_utxo']
 

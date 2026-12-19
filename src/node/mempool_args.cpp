@@ -111,7 +111,7 @@ util::Result<void> ApplyArgsManOptions(const ArgsManager& argsman, const CChainP
 
     // By default, never allow a cluster larger than the largest standard
     // transaction, which is what still fits in one of the chain's blocks: a
-    // chunk too large for a block could never be mined.  (SideBoost: 14,666
+    // chunk too large for a block could never be mined.  (SideBoost: 7,999
     // vbytes; on Bitcoin-sized blocks the default of 101 kvB is unchanged.)
     mempool_opts.limits.cluster_size_vbytes = std::min<int64_t>(mempool_opts.limits.cluster_size_vbytes,
                                                                 GetMaxStandardTxWeight(chainparams.GetConsensus()) / WITNESS_SCALE_FACTOR);

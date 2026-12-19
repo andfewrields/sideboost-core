@@ -43,6 +43,10 @@ import time
 from test_framework.blocktools import (
     create_block,
 )
+from test_framework.messages import (
+    DEFAULT_BLOCK_RESERVED_WEIGHT,
+    MAX_BLOCK_WEIGHT,
+)
 from test_framework.p2p import P2PDataStore
 from test_framework.script import (
     CScript,
@@ -101,7 +105,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
         ]]
 
     def create_self_transfer_from_utxo(self, input_tx):
-        utxo = self.miniwallet.get_utxo(txid=input_tx.txid_hex, mark_as_spent=False)
+        utxo = self.miniwallet.get_utxo(txid=input_tx['txid'], vout=input_tx['vout'], mark_as_spent=False)
         tx = self.miniwallet.create_self_transfer(utxo_to_spend=utxo)['tx']
         return tx
 
@@ -120,9 +124,15 @@ class BIP68_112_113Test(BitcoinTestFramework):
         return tx
 
     def send_generic_input_tx(self, coinbases):
-        input_txid = self.nodes[0].getblock(coinbases.pop(), 2)['tx'][0]['txid']
-        utxo_to_spend = self.miniwallet.get_utxo(txid=input_txid)
-        return self.miniwallet.send_self_transfer(from_node=self.nodes[0], utxo_to_spend=utxo_to_spend)['tx']
+        # SideBoost: the inputs are the outputs of one transaction, returned as
+        # MiniWallet utxos (Bitcoin: a transaction each, but 83 of those, ~13.8k
+        # vbytes, don't fit in one block)
+        if not self.generic_inputs:
+            input_txid = self.nodes[0].getblock(coinbases.pop(), 2)['tx'][0]['txid']
+            utxo_to_spend = self.miniwallet.get_utxo(txid=input_txid)
+            self.generic_inputs = self.miniwallet.send_self_transfer_multi(
+                from_node=self.nodes[0], utxos_to_spend=[utxo_to_spend], num_outputs=TESTING_TX_COUNT)['new_utxos']
+        return self.generic_inputs.pop(0)
 
     def create_bip68txs(self, bip68inputs, txversion, locktime_delta=0):
         """Returns a list of bip68 transactions with different bits set."""
@@ -173,6 +183,19 @@ class BIP68_112_113Test(BitcoinTestFramework):
         block.solve()
         return block
 
+    def send_valid_txs(self, txs):
+        """Check txs are valid in a block on the tip, which is then invalidated.
+
+        SideBoost: in as many blocks as they need, each one in turn on the same
+        tip and then invalidated (in Bitcoin's test, one block takes them all)."""
+        txs = list(txs)
+        while txs:
+            chunk = []
+            while txs and sum(tx.get_weight() for tx in chunk + txs[:1]) <= MAX_BLOCK_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT:
+                chunk.append(txs.pop(0))
+            self.send_blocks([self.create_test_block(chunk)])
+            self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+
     def send_blocks(self, blocks, success=True, reject_reason=None):
         """Sends blocks to test node. Syncs and verifies that tip has advanced to most recent block.
 
@@ -182,6 +205,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
     def run_test(self):
         self.helper_peer = self.nodes[0].add_p2p_connection(P2PDataStore())
         self.miniwallet = MiniWallet(self.nodes[0], mode=MiniWalletMode.RAW_P2PK)
+        self.generic_inputs = []
 
         self.log.info("Generate blocks in the past for coinbase outputs.")
         long_past_time = int(time.time()) - 600 * 1000  # enough to build up to 1000 blocks 10 minutes apart without worrying about getting into the future
@@ -237,7 +261,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
         self.tip = int(inputblockhash, 16)
         self.tipheight += 1
         self.last_block_time += 600
-        assert_equal(len(self.nodes[0].getblock(inputblockhash, True)["tx"]), TESTING_TX_COUNT + 1)
+        assert_equal(len(self.nodes[0].getblock(inputblockhash, True)["tx"]), 2)  # SideBoost: see send_generic_input_tx
 
         # 2 more version 4 blocks
         test_blocks = self.generate_blocks(2)
@@ -300,8 +324,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
         # try BIP 112 with seq=9 txs
         success_txs.extend(all_rlt_txs(bip112txs_vary_nSequence_9_v1))
         success_txs.extend(all_rlt_txs(bip112txs_vary_OP_CSV_9_v1))
-        self.send_blocks([self.create_test_block(success_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(success_txs)
 
         self.log.info("Test version 2 txs")
 
@@ -320,8 +343,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
         # try BIP 112 with seq=9 txs
         success_txs.extend(all_rlt_txs(bip112txs_vary_nSequence_9_v2))
         success_txs.extend(all_rlt_txs(bip112txs_vary_OP_CSV_9_v2))
-        self.send_blocks([self.create_test_block(success_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(success_txs)
 
         # 1 more version 4 block to get us to height 432 so the fork should now be active for the next block
         assert not softfork_active(self.nodes[0], 'csv')
@@ -358,15 +380,13 @@ class BIP68_112_113Test(BitcoinTestFramework):
 
         success_txs = []
         success_txs.extend(all_rlt_txs(bip68txs_v1))
-        self.send_blocks([self.create_test_block(success_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(success_txs)
 
         self.log.info("Test version 2 txs")
 
         # All txs with SEQUENCE_LOCKTIME_DISABLE_FLAG set pass
         bip68success_txs = [tx['tx'] for tx in bip68txs_v2 if tx['sdf']]
-        self.send_blocks([self.create_test_block(bip68success_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(bip68success_txs)
 
         # All txs without flag fail as we are at delta height = 8 < 10 and delta time = 8 * 600 < 10 * 512
         bip68timetxs = [tx['tx'] for tx in bip68txs_v2 if not tx['sdf'] and tx['stf']]
@@ -383,8 +403,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
 
         # Height txs should fail and time txs should now pass 9 * 600 > 10 * 512
         bip68success_txs.extend(bip68timetxs)
-        self.send_blocks([self.create_test_block(bip68success_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(bip68success_txs)
         for tx in bip68heighttxs:
             self.send_blocks([self.create_test_block([tx])], success=False, reject_reason='bad-txns-nonfinal')
 
@@ -394,8 +413,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
 
         # All BIP 68 txs should pass
         bip68success_txs.extend(bip68heighttxs)
-        self.send_blocks([self.create_test_block(bip68success_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(bip68success_txs)
 
         self.log.info("BIP 112 tests")
         self.log.info("Test version 1 txs")
@@ -409,8 +427,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
 
         success_txs = [tx['tx'] for tx in bip112txs_vary_OP_CSV_v1 if tx['sdf']]
         success_txs += [tx['tx'] for tx in bip112txs_vary_OP_CSV_9_v1 if tx['sdf']]
-        self.send_blocks([self.create_test_block(success_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(success_txs)
 
         # If SEQUENCE_LOCKTIME_DISABLE_FLAG is unset in argument to OP_CSV, version 1 txs should now fail
         fail_txs = all_rlt_txs(bip112txs_vary_nSequence_v1)
@@ -433,8 +450,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
         success_txs = [tx['tx'] for tx in bip112txs_vary_OP_CSV_v2 if tx['sdf']]
         success_txs += [tx['tx'] for tx in bip112txs_vary_OP_CSV_9_v2 if tx['sdf']]
 
-        self.send_blocks([self.create_test_block(success_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(success_txs)
 
         # SEQUENCE_LOCKTIME_DISABLE_FLAG is unset in argument to OP_CSV for all remaining txs ##
 
@@ -461,8 +477,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
         # Remaining txs should pass, just test masking works properly
         success_txs = [tx['tx'] for tx in bip112txs_vary_nSequence_v2 if not tx['sdf'] and not tx['stf']]
         success_txs += [tx['tx'] for tx in bip112txs_vary_OP_CSV_v2 if not tx['sdf'] and not tx['stf']]
-        self.send_blocks([self.create_test_block(success_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(success_txs)
 
         # Additional test, of checking that comparison of two time types works properly
         time_txs = []
@@ -471,8 +486,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
             self.miniwallet.sign_tx(tx)
             time_txs.append(tx)
 
-        self.send_blocks([self.create_test_block(time_txs)])
-        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
+        self.send_valid_txs(time_txs)
 
 
 if __name__ == '__main__':

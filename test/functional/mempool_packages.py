@@ -199,9 +199,9 @@ class MempoolPackagesTest(BitcoinTestFramework):
         chain = [] # save sent txs for the purpose of checking node1's mempool later (see below)
         for _ in range(DEFAULT_CLUSTER_LIMIT - 1):
             utxo = transaction_package.pop(0)
-            # (SideBoost: 2 outputs rather than 10, so the cluster of
+            # (SideBoost: 1 output rather than 10, so the cluster of
             # DEFAULT_CLUSTER_LIMIT transactions fits the cluster size limit)
-            new_tx = self.wallet.send_self_transfer_multi(from_node=self.nodes[0], num_outputs=2, utxos_to_spend=[utxo])
+            new_tx = self.wallet.send_self_transfer_multi(from_node=self.nodes[0], num_outputs=1, utxos_to_spend=[utxo])
             txid = new_tx["txid"]
             chain.append(txid)
             if utxo['txid'] is parent_transaction:

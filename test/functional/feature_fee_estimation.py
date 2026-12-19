@@ -37,8 +37,13 @@ MIN_BUCKET_FEERATE = Decimal(1000) / Decimal(COIN)
 TXS_COUNT = 24
 MEMPOOL_HEALTH_WINDOW = 6
 # SideBoost: Bitcoin's test mines blocks of up to 72000 WU, which may exceed
-# the whole block; block sizes and the transaction rate are then scaled down.
-BLOCK_SCALE = min(1, MAX_BLOCK_WEIGHT / 72000)
+# the whole block; the room for transactions in them (beyond the reserved
+# weight) and the transaction rate are then scaled down alike.
+BLOCK_SCALE = min(1, (MAX_BLOCK_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT) / (72000 - DEFAULT_BLOCK_RESERVED_WEIGHT))
+
+
+def scaled_block_max_weight(bitcoin_weight):
+    return DEFAULT_BLOCK_RESERVED_WEIGHT + round((bitcoin_weight - DEFAULT_BLOCK_RESERVED_WEIGHT) * BLOCK_SCALE)
 BLOCK_POLICY_ESTIMATOR_ERROR = "Insufficient data or no feerate found"
 BLOCK_POLICY_ESTIMATOR_FILE_PATH = "fees/block_policy_estimates.dat"
 
@@ -171,8 +176,8 @@ class EstimateFeeTest(BitcoinTestFramework):
         self.noban_tx_relay = True
         self.extra_args = [
             [],
-            [f"-blockmaxweight={round(72000 * BLOCK_SCALE)}"],
-            [f"-blockmaxweight={round(36000 * BLOCK_SCALE)}"],
+            [f"-blockmaxweight={scaled_block_max_weight(72000)}"],
+            [f"-blockmaxweight={scaled_block_max_weight(36000)}"],
         ]
 
     def setup_network(self):
@@ -230,14 +235,22 @@ class EstimateFeeTest(BitcoinTestFramework):
 
     def initial_split(self, node):
         """Split coinbase UTxOs into many small coins"""
-        # SideBoost: 8 transactions of 256 outputs, as 2048 outputs would
-        # exceed the max standard tx weight
-        self.confutxo = []
+        # SideBoost: 16 transactions of 128 outputs, as 2048 outputs (or 256)
+        # would exceed the max standard tx weight; they spend the halves of 8
+        # coinbases, as Bitcoin's test spends 8 (the wallet has few to spare)
+        halves = []
         for _ in range(8):
-            self.confutxo += self.wallet.send_self_transfer_multi(
+            halves += self.wallet.send_self_transfer_multi(
                 from_node=node,
                 utxos_to_spend=[self.wallet.get_utxo()],
-                num_outputs=256)['new_utxos']
+                num_outputs=2)['new_utxos']
+        self.generate(node, 1, sync_fun=self.no_op)
+        self.confutxo = []
+        for utxo in halves:
+            self.confutxo += self.wallet.send_self_transfer_multi(
+                from_node=node,
+                utxos_to_spend=[utxo],
+                num_outputs=128)['new_utxos']
         while len(node.getrawmempool()) > 0:
             self.generate(node, 1, sync_fun=self.no_op)
 
@@ -534,9 +547,12 @@ class EstimateFeeTest(BitcoinTestFramework):
     def test_sub_1s_per_vb_estimates(self):
         feerate_0_5_s_per_vb = MIN_BUCKET_FEERATE * 5
         feerate_1_s_per_vb = Decimal(10000) / Decimal(COIN)
+        # SideBoost: fewer transactions, scaled like the blocks, so the miner's
+        # blocks (-blockmaxweight=22000) still take both batches
+        txs_count = round(TXS_COUNT * BLOCK_SCALE)
         for i in range(6):
-            self.broadcast_and_maybe_mine(self.nodes[1], feerate_0_5_s_per_vb, TXS_COUNT)
-            self.broadcast_and_maybe_mine(self.nodes[1], feerate_1_s_per_vb, TXS_COUNT, 1, self.nodes[2])
+            self.broadcast_and_maybe_mine(self.nodes[1], feerate_0_5_s_per_vb, txs_count)
+            self.broadcast_and_maybe_mine(self.nodes[1], feerate_1_s_per_vb, txs_count, 1, self.nodes[2])
         assert_equal(feerate_0_5_s_per_vb, self.nodes[0].estimatesmartfee(1, "economical", {"fee_rate_estimator": "block_policy"})["feerate"])
 
 

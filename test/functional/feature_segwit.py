@@ -108,18 +108,20 @@ class SegWitTest(BitcoinTestFramework):
         assert_raises_rpc_error(-26, error_msg, send_to_witness, use_p2wsh=1, node=node, utxo=getutxo(txid), pubkey=self.pubkey[0], encode_p2sh=False, amount=Decimal("49.998"), sign=sign, insert_redeem_script=redeem_script)
 
     def run_test(self):
-        self.generate(self.nodes[0], 161)  # block 161
+        # SideBoost: one block less, so the transactions below can take two
+        # (blocks 162 and 163), as they don't fit in one
+        self.generate(self.nodes[0], 160)  # block 160
 
         self.log.info("Verify sigops are counted in GBT with pre-BIP141 rules before the fork")
         txid = self.nodes[0].sendtoaddress(self.nodes[0].getnewaddress(), 1)
         tmpl = self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
-        assert_equal(tmpl['sizelimit'], MAX_BLOCK_WEIGHT // WITNESS_SCALE_FACTOR)  # SideBoost: 16,667
+        assert_equal(tmpl['sizelimit'], MAX_BLOCK_WEIGHT // WITNESS_SCALE_FACTOR)  # SideBoost: 10,000
         assert 'weightlimit' not in tmpl
-        assert_equal(tmpl['sigoplimit'], MAX_BLOCK_SIGOPS_COST // WITNESS_SCALE_FACTOR)  # SideBoost: 333
+        assert_equal(tmpl['sigoplimit'], MAX_BLOCK_SIGOPS_COST // WITNESS_SCALE_FACTOR)  # SideBoost: 200
         assert_equal(tmpl['transactions'][0]['hash'], txid)
         assert_equal(tmpl['transactions'][0]['sigops'], 2)
         assert '!segwit' not in tmpl['rules']
-        self.generate(self.nodes[0], 1)  # block 162
+        self.generate(self.nodes[0], 1)  # block 161 (SideBoost; Bitcoin: 162)
 
         balance_presetup = self.nodes[0].getbalance()
         self.pubkey = []
@@ -165,10 +167,12 @@ class SegWitTest(BitcoinTestFramework):
                     wit_ids[n][v].append(send_to_witness(v, self.nodes[0], find_spendable_utxo(self.nodes[0], 50), self.pubkey[n], False, Decimal("49.999")))
                     p2sh_ids[n][v].append(send_to_witness(v, self.nodes[0], find_spendable_utxo(self.nodes[0], 50), self.pubkey[n], True, Decimal("49.999")))
 
-        self.generate(self.nodes[0], 1)  # block 163
+        self.generate(self.nodes[0], 2)  # blocks 162 and 163 (SideBoost; Bitcoin: 163)
+        assert_equal(self.nodes[0].getrawmempool(), [])
 
         # Make sure all nodes recognize the transactions as theirs
-        assert_equal(self.nodes[0].getbalance(), balance_presetup - 60 * 50 + 20 * Decimal("49.999") + 50)
+        # (SideBoost: two coinbases matured, rather than one)
+        assert_equal(self.nodes[0].getbalance(), balance_presetup - 60 * 50 + 20 * Decimal("49.999") + 2 * 50)
         assert_equal(self.nodes[1].getbalance(), 20 * Decimal("49.999"))
         assert_equal(self.nodes[2].getbalance(), 20 * Decimal("49.999"))
 

@@ -847,8 +847,11 @@ CreatedTransactionResult FundTransaction(CWallet& wallet, const CMutableTransact
     }
 
     if (tx.version == TRUC_VERSION) {
-        if (!coinControl.m_max_tx_weight.has_value() || coinControl.m_max_tx_weight.value() > TRUC_MAX_WEIGHT) {
-            coinControl.m_max_tx_weight = TRUC_MAX_WEIGHT;
+        // SideBoost: or the chain's max standard tx weight, if smaller (it is
+        // at 10 s blocks: 31,996 WU, against TRUC's 40,000)
+        const int truc_max_weight{static_cast<int>(std::min<int64_t>(TRUC_MAX_WEIGHT, GetMaxStandardTxWeight(Params().GetConsensus())))};
+        if (!coinControl.m_max_tx_weight.has_value() || coinControl.m_max_tx_weight.value() > truc_max_weight) {
+            coinControl.m_max_tx_weight = truc_max_weight;
         }
     }
 
@@ -1605,7 +1608,8 @@ RPCMethod sendall()
             }
 
             if (coin_control.m_version == TRUC_VERSION) {
-                coin_control.m_max_tx_weight = TRUC_MAX_WEIGHT;
+                // SideBoost: or the max standard tx weight, if smaller (see FundTransaction)
+                coin_control.m_max_tx_weight = static_cast<int>(std::min<int64_t>(TRUC_MAX_WEIGHT, GetMaxStandardTxWeight(Params().GetConsensus())));
             } else {
                 coin_control.m_max_tx_weight = GetMaxStandardTxWeight(Params().GetConsensus());
             }

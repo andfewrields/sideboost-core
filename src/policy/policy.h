@@ -33,7 +33,7 @@ inline constexpr unsigned int DEFAULT_BLOCK_MAX_WEIGHT{MAX_BLOCK_WEIGHT};
  *  for a large parent chain coinbase. **/
 inline constexpr unsigned int DEFAULT_BLOCK_RESERVED_WEIGHT{8000};
 /** Default sigops cost to reserve for coinbase transaction outputs when creating block templates:
- *  ten legacy outputs' worth (SideBoost: 3% of a block's 1,332; Bitcoin reserves 400, 0.5% of its
+ *  ten legacy outputs' worth (SideBoost: 5% of a block's 800; Bitcoin reserves 400, 0.5% of its
  *  blocks).  SideBoost coinbases pay no subsidy, and the AuxPoW doesn't count toward sigops. */
 inline constexpr unsigned int DEFAULT_COINBASE_OUTPUT_MAX_ADDITIONAL_SIGOPS{40};
 /** This accounts for the block header, var_int encoding of the transaction count and a minimally viable

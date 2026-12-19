@@ -774,6 +774,13 @@ def test_no_more_inputs_fails(self, rbf_node, dest_address):
     self.log.info('Test that bumpfee fails when there are no available confirmed outputs')
     # feerate rbf requires confirmed outputs when change output doesn't exist or is insufficient
     self.generatetoaddress(rbf_node, 1, dest_address)
+    # SideBoost: consolidate the node's coins first, 40 at a time, as a
+    # transaction spending them all would exceed the max standard tx weight
+    utxos = rbf_node.listunspent()
+    for i in range(0, len(utxos), 40):
+        rbf_node.sendall(recipients=[rbf_node.getnewaddress()], inputs=[{"txid": u["txid"], "vout": u["vout"]} for u in utxos[i:i + 40]])
+    while rbf_node.getrawmempool():
+        self.generatetoaddress(rbf_node, 1, dest_address)
     # spend all funds, no change output
     rbfid = rbf_node.sendall(recipients=[rbf_node.getnewaddress()])['txid']
     assert_raises_rpc_error(-4, "Unable to create transaction. The total exceeds your balance when the 0.00001051 transaction fee is included.", rbf_node.bumpfee, rbfid)

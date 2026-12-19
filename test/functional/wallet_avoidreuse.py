@@ -14,7 +14,7 @@ from test_framework.util import (
 
 # SideBoost: the wallet's maximum number of outputs in a destination group
 # (Bitcoin: 100, scaled with the max standard tx weight)
-OUTPUT_GROUP_MAX_ENTRIES = 15
+OUTPUT_GROUP_MAX_ENTRIES = 8
 
 def reset_balance(node, discardaddr):
     '''Throw away all owned coins by the node so it gets a balance of 0.'''
@@ -159,6 +159,12 @@ class AvoidReuseTest(BitcoinTestFramework):
         self.log.info("Test that change doesn't turn into non-change when spent")
 
         reset_balance(node, node.getnewaddress())
+        # SideBoost: confirm the sweep of the node's 50 coinbases (~7.4 kvB),
+        # or the transactions spending its output would exceed the cluster
+        # size limit (7,999 vB); node 0 mines it, so the reward isn't this node's
+        self.sync_mempools()
+        self.generate(self.nodes[0], 1)
+        assert_equal(node.getrawmempool(), [])
         addr = node.getnewaddress()
         txid = node.sendtoaddress(addr, 1)
         out = node.listunspent(minconf=0, query_options={'minimumAmount': 2})
