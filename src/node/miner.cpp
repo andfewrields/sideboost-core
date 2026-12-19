@@ -229,9 +229,10 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     // Add an output that spends the full coinbase reward, but for the dev tax
     coinbaseTx.vout.resize(1);
     coinbaseTx.vout[0].scriptPubKey = m_options.coinbase_output_script;
-    // Block subsidy + fees
-    const CAmount block_reward{nFees + GetBlockSubsidy(nHeight, chainparams.GetConsensus())};
-    SetCoinbaseReward(coinbaseTx, block_reward, chainparams.GetConsensus());
+    // Block subsidy + the fee treasury's payout, the block's fees added to it
+    const auto block_reward{GetBlockReward(m_chainstate.CoinsTip(), nHeight, nFees, chainparams.GetConsensus())};
+    if (!block_reward) throw std::runtime_error(strprintf("%s: fee treasury corrupt", __func__));
+    SetCoinbaseReward(coinbaseTx, *block_reward, chainparams.GetConsensus());
     coinbase_tx.block_reward_remaining = coinbaseTx.vout[0].nValue;
     const bool dev_tax_output{coinbaseTx.vout.size() > 1};
 

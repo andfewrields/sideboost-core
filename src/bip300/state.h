@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -137,6 +138,15 @@ Txid StateTxid(Part part, uint8_t slot = 0);
 /** Where the UTXO set records that bundle `m6id` was proposed in `slot`: a
  *  bundle is proposed only once (see rules.h).  */
 COutPoint ProposedBundleOutpoint(uint8_t slot, const uint256& m6id);
+
+/** The data a state coin holds (its script is <data> OP_DROP OP_FALSE, which
+ *  no input can satisfy), or nullopt if `coin` isn't one.  */
+std::optional<std::vector<unsigned char>> ParseDataCoin(const Coin& coin);
+/** A state coin holding `data` and `value`, changed at `height`.  */
+Coin MakeDataCoin(std::span<const unsigned char> data, CAmount value, int height);
+/** Change the coin at `outpoint` in `view` to `after` (spent: none),
+ *  recording the change in `changes`.  */
+void ChangeCoin(CCoinsViewCache& view, const COutPoint& outpoint, Coin after, std::vector<StateCoinChange>& changes);
 
 /** The coin holding treasury `treasury` (changed at `height`).  */
 Coin MakeTreasuryCoin(const Treasury& treasury, int height);

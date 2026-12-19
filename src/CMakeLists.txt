@@ -201,6 +201,7 @@ add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
   drivechain/deposit.cpp
   drivechain/enforcer.cpp
   drivechain/parentchain.cpp
+  feetreasury.cpp
   flatfile.cpp
   headerssync.cpp
   httprpc.cpp

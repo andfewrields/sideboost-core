@@ -118,6 +118,7 @@ class SidechainsTest(BitcoinTestFramework):
         assert_equal(pending[0]["vote_count"], 2)
         paid = None
         for _ in range(5):
+            fee_treasury = node0.getblockchaininfo()["fee_treasury"]
             paid = self.generate(node0, 1)[0]
             if self.events(paid)["succeeded"]:
                 break
@@ -129,10 +130,12 @@ class SidechainsTest(BitcoinTestFramework):
         assert_equal(node1.getpendingbundles(), [])
         assert_equal(self.treasury(node1), Decimal("3.5") - Decimal("1.5") - Decimal("0.0001"))
         assert_equal(node1.gettxout(payout["txid"], 2)["value"], 1)
-        # The miner got the fee
+        # The fee went to the fee treasury, which paid the miner a quarter,
+        # rounded up
         coinbase = node1.getblock(paid, 2)["tx"][0]
         fees = sum(tx["fee"] for tx in node1.getblock(paid, 2)["tx"][1:-1])
-        assert_equal(sum(out["value"] for out in coinbase["vout"]), Decimal("50") + fees + Decimal("0.0001"))
+        treasury = round((fee_treasury + fees + Decimal("0.0001")) * COIN)
+        assert_equal(sum(out["value"] for out in coinbase["vout"]), Decimal("50") + Decimal((treasury + 3) // 4) / COIN)
 
         self.log.info("Undone and redone with its block")
         node1.invalidateblock(paid)
@@ -167,9 +170,16 @@ class SidechainsTest(BitcoinTestFramework):
         template = node0.getblocktemplate({"rules": ["segwit"]})
         assert_equal(template["sidechainmessages"], [bmm_accept_script(SLOT, side_hash).hex()])
         assert_equal([t["txid"] for t in template["transactions"]], [requests[1]])
+        fee_treasury = round(node0.getblockchaininfo()["fee_treasury"] * COIN)
         block = self.generate(node0, 1)[0]
         assert_equal(self.events(block)["bmm"], [{"slot": SLOT, "hash": side_hash.hex()}])
         assert requests[1] in node1.getblock(block)["tx"]
+        # The bid is the request's fee: it goes to the fee treasury, which
+        # pays the block a quarter, rounded up
+        treasury = fee_treasury + 50_000
+        coinbase = node1.getblock(block, 2)["tx"][0]
+        assert_equal(round(sum(out["value"] for out in coinbase["vout"]) * COIN), 50 * COIN + (treasury + 3) // 4)
+        assert_equal(round(node1.getblockchaininfo()["fee_treasury"] * COIN), treasury - (treasury + 3) // 4)
         # The other one can't be mined any more
         assert_equal(node0.getrawmempool(), [])
 

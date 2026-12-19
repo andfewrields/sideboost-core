@@ -120,6 +120,7 @@ BASE_SCRIPTS = [
     'feature_withdrawals.py',
     'feature_parentchain_pruned.py',
     'feature_devtax.py',
+    'feature_fee_treasury.py',
     'feature_minfee.py',
     'feature_sidechains.py',
     'feature_difficulty_factor.py',

@@ -18,6 +18,7 @@ from test_framework.blocktools import (
     MAX_FUTURE_BLOCK_TIME,
     create_block,
     create_coinbase,
+    fee_treasury_payout,
     get_witness_script,
     NORMAL_GBT_REQUEST_PARAMS,
     TIME_GENESIS_BLOCK,
@@ -136,9 +137,10 @@ class MiningTest(BitcoinTestFramework):
             tx_b["fee"] * COIN,
             tx_c["fee"] * COIN
         ])
-        # verify that coinbasevalue field is set to claim full block reward (subsidy + fees)
+        # verify that coinbasevalue field is set to claim full block reward
+        # (SideBoost: subsidy + the fee treasury's payout, the fees added to it)
         expected_block_reward = create_coinbase(
-            height=int(block_template["height"]), fees=sum(block_template_fees)).vout[0].nValue
+            height=int(block_template["height"]), fees=fee_treasury_payout(node, sum(block_template_fees))).vout[0].nValue
         assert_equal(block_template["coinbasevalue"], expected_block_reward)
 
         block_template_sigops = [tx['sigops'] for tx in block_template_txs]

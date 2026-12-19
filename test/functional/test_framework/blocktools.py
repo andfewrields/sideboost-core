@@ -4,6 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Utilities for manipulating blocks and transactions."""
 
+import hashlib
 import struct
 import time
 import unittest
@@ -51,7 +52,7 @@ from .script_util import (
 )
 from .util import assert_equal
 
-MAX_BLOCK_SIGOPS = MAX_BLOCK_SIGOPS_COST // WITNESS_SCALE_FACTOR  # SideBoost: 333
+MAX_BLOCK_SIGOPS = MAX_BLOCK_SIGOPS_COST // WITNESS_SCALE_FACTOR  # SideBoost: 200
 MAX_BLOCK_SIGOPS_WEIGHT = MAX_BLOCK_SIGOPS * WITNESS_SCALE_FACTOR
 # SideBoost: the largest transaction that fits in a block next to the default
 # coinbase reservation (GetMaxStandardTxWeight / GetMaxStandardTxSigOpsCost)
@@ -184,6 +185,18 @@ def script_BIP34_coinbase_height(height, *, padding=True):
             return CScript([res, OP_0])
         return CScript([res])
     return CScript([CScriptNum(height)])
+
+
+# SideBoost: the fee treasury (feetreasury.h).  A block's fees go to it, and
+# the block may claim a quarter of it, rounded up, besides the subsidy.
+FEE_TREASURY_OUTPOINT = COutPoint(int.from_bytes(hashlib.sha256(bytes([22]) + b"SideBoost fee treasury").digest(), "little"), 0)
+
+
+def fee_treasury_payout(node, fees=0):
+    """What the next block on `node`'s tip may claim of the fee treasury, if
+    its transactions pay `fees` (in satoshis): a quarter, rounded up."""
+    treasury = round(node.getblockchaininfo()["fee_treasury"] * COIN) + fees
+    return (treasury + 3) // 4
 
 
 def create_coinbase(height, pubkey=None, *, script_pubkey=None, extra_output_script=None, fees=0, nValue=50, halving_period=REGTEST_RETARGET_PERIOD):

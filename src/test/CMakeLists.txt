@@ -49,6 +49,7 @@ add_executable(test_sideboost
   disconnected_transactions.cpp
   fees_util_tests.cpp
   feefrac_tests.cpp
+  feetreasury_tests.cpp
   feerounder_tests.cpp
   flatfile_tests.cpp
   fs_tests.cpp

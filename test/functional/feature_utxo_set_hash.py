@@ -4,9 +4,12 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Test UTXO set hash value calculation in gettxoutsetinfo."""
 
+from test_framework.blocktools import FEE_TREASURY_OUTPOINT
 from test_framework.messages import (
     CBlock,
+    COIN,
     COutPoint,
+    CTxOut,
     from_hex,
 )
 from test_framework.crypto.muhash import MuHash3072
@@ -61,14 +64,24 @@ class UTXOSetHashTest(BitcoinTestFramework):
 
                     muhash.insert(data)
 
+        # SideBoost: the fee treasury's coin, which holds what is left of the
+        # fee, outside any block (a coin no transaction creates)
+        treasury = node.gettxout(f"{FEE_TREASURY_OUTPOINT.hash:064x}", FEE_TREASURY_OUTPOINT.n)
+        assert_equal(round(treasury['value'] * COIN), round(node.getblockchaininfo()['fee_treasury'] * COIN))
+        assert_equal(treasury['coinbase'], False)
+        data = FEE_TREASURY_OUTPOINT.serialize()
+        data += ((node.getblockcount() - treasury['confirmations'] + 1) * 2).to_bytes(4, "little")
+        data += CTxOut(round(treasury['value'] * COIN), bytes.fromhex(treasury['scriptPubKey']['hex'])).serialize()
+        muhash.insert(data)
+
         finalized = muhash.digest()
         node_muhash = node.gettxoutsetinfo("muhash")['muhash']
 
         assert_equal(finalized[::-1].hex(), node_muhash)
 
         self.log.info("Test deterministic UTXO set hash results")
-        assert_equal(node.gettxoutsetinfo()['hash_serialized_3'], "396058cfd7f3b4c05dcdfaf360be9986d859d2c8315082d3aadda6d2d16add25")
-        assert_equal(node.gettxoutsetinfo("muhash")['muhash'], "97f341d4226cb4451dd9da2856759fb97659cfc238a0b8d5452e64af6032bd3d")
+        assert_equal(node.gettxoutsetinfo()['hash_serialized_3'], "19dc456bd1ad143240df3a4e8d45f0ddc14daa14ab760a0e8cecc6829a5fe349")
+        assert_equal(node.gettxoutsetinfo("muhash")['muhash'], "18e6eaf8aab0c94b3aac7297f7f2cf68b3a3ac6e26364d85476c5d94245f1411")
 
     def run_test(self):
         self.test_muhash_implementation()

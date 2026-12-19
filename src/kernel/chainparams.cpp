@@ -660,9 +660,9 @@ public:
             {
                 // For use by test/functional/feature_assumeutxo.py and test/functional/tool_bitcoin_chainstate.py
                 .height = 299,
-                .hash_serialized = AssumeutxoHash{uint256{"106b2c56233e378a824cf0d5ff2be42ed32c72f1605c9be288d00942908a40ac"}},
+                .hash_serialized = AssumeutxoHash{uint256{"88cb50a2ab67bf72c83411052548dcb2976cfbaa8b18699878dcf19241cb4461"}},
                 .m_chain_tx_count = 334,
-                .blockhash = uint256{"679788f89317d60dd751bf6d9829864f074a77be5bca9084237ac9be116c4e3f"},
+                .blockhash = uint256{"b7a4f98f980c65f51777ddc49c283de6a16ffaba04aff9a13ae1a9eaf2c4adbd"},
             },
         };
 

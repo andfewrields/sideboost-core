@@ -139,10 +139,12 @@ class CoinStatsIndexTest(BitcoinTestFramework):
             assert_equal(res5['block_info'], {
                 'unspendable': 0,
                 'prevout_spent': 50,
-                'new_outputs_ex_coinbase': Decimal('49.99968800'),
+                # SideBoost: the fee, 0.000312, goes to the fee treasury, a
+                # new coin, which pays the coinbase a quarter of it
+                'new_outputs_ex_coinbase': Decimal('49.99992200'),
                 'deposits': 0,
                 'withdrawals': 0,
-                'coinbase': Decimal('50.00031200'),
+                'coinbase': Decimal('50.00007800'),
                 'unspendables': {
                     'genesis_block': 0,
                     'bip30': 0,
@@ -178,11 +180,14 @@ class CoinStatsIndexTest(BitcoinTestFramework):
             assert_equal(res6['total_unspendable_amount'], Decimal('70.99000000'))
             assert_equal(res6['block_info'], {
                 'unspendable': Decimal('20.99000000'),
-                'prevout_spent': 71,
-                'new_outputs_ex_coinbase': Decimal('49.99999000'),
+                # SideBoost: the fee treasury, 0.00005552 (what is left of the
+                # fee at height 102), takes the fees, 0.01001, and pays the
+                # coinbase a quarter, 0.00251638, keeping 0.00754914
+                'prevout_spent': Decimal('71.00005552'),
+                'new_outputs_ex_coinbase': Decimal('50.00753914'),
                 'deposits': 0,
                 'withdrawals': 0,
-                'coinbase': Decimal('50.01001000'),
+                'coinbase': Decimal('50.00251638'),
                 'unspendables': {
                     'genesis_block': 0,
                     'bip30': 0,

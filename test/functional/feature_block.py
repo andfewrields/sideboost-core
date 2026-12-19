@@ -108,6 +108,12 @@ class FullBlockTest(BitcoinTestFramework):
         self.blocks = {}
         self.genesis_hash = int(self.nodes[0].getbestblockhash(), 16)
         self.block_heights[self.genesis_hash] = 0
+        # SideBoost: the fee treasury (feetreasury.h) after each block, which
+        # depends on the branch: from the blocks built here, the values of
+        # their outputs and the parent of each
+        self.fee_treasuries = {self.genesis_hash: 0}
+        self.known_blocks = {}
+        self.output_values = {}
         self.spendable_outputs = []
 
         # Activate P2SH at height 432.
@@ -935,14 +941,16 @@ class FullBlockTest(BitcoinTestFramework):
         #
         self.log.info("Reject a block trying to claim too much subsidy in the coinbase transaction")
         self.move_tip(65)
-        self.next_block(68, additional_coinbase_value=10)
+        # (SideBoost: the coinbase claims the fee treasury's payout after a fee
+        # of 9, and a satoshi more)
+        self.next_block(68, additional_coinbase_value=1, fees=9)
         tx = self.create_and_sign_transaction(out[20], out[20].vout[0].nValue - 9)
         b68 = self.update_block(68, [tx])
         self.send_blocks([b68], success=False, reject_reason='bad-cb-amount', reconnect=True)
 
         self.log.info("Accept a block claiming the correct subsidy in the coinbase transaction")
         self.move_tip(65)
-        b69 = self.next_block(69, additional_coinbase_value=10)
+        b69 = self.next_block(69, fees=10)
         tx = self.create_and_sign_transaction(out[20], out[20].vout[0].nValue - 10)
         self.update_block(69, [tx])
         self.send_blocks([b69], True)
@@ -1274,7 +1282,33 @@ class FullBlockTest(BitcoinTestFramework):
         self.sign_tx(tx, spend_tx)
         return tx
 
-    def next_block(self, number, spend=None, additional_coinbase_value=0, *, script=None, version=4, additional_output_scripts=None):
+    def register_block(self, block):
+        """SideBoost: remember `block` and the values of its outputs, for the
+        fee treasury after it."""
+        self.known_blocks[block.hash_int] = block
+        for tx in block.vtx:
+            for n, out in enumerate(tx.vout):
+                self.output_values[(tx.txid_int, n)] = out.nValue
+
+    def fee_treasury(self, block_hash):
+        """SideBoost: the fee treasury after block `block_hash`, if valid: its
+        parent's, plus its fees, minus what its coinbase claims of it."""
+        if block_hash not in self.fee_treasuries:
+            block = self.known_blocks[block_hash]
+            fees = 0
+            for tx in block.vtx[1:]:
+                inputs = [self.output_values.get((txin.prevout.hash, txin.prevout.n)) for txin in tx.vin]
+                if None not in inputs:
+                    fees += sum(inputs) - sum(out.nValue for out in tx.vout)
+            subsidy = create_coinbase(self.block_heights[block_hash]).vout[0].nValue
+            claimed = max(0, sum(out.nValue for out in block.vtx[0].vout) - subsidy)
+            self.fee_treasuries[block_hash] = self.fee_treasury(block.hashPrevBlock) + fees - claimed
+        return self.fee_treasuries[block_hash]
+
+    def next_block(self, number, spend=None, additional_coinbase_value=0, *, fees=0, script=None, version=4, additional_output_scripts=None):
+        """SideBoost: the coinbase claims the fee treasury's payout: a quarter
+        of it, rounded up, after the block's fees (the spend's, and `fees` of
+        transactions added later) go to it."""
         if script is None:
             script = CScript([OP_TRUE])
         if additional_output_scripts is None:
@@ -1293,17 +1327,20 @@ class FullBlockTest(BitcoinTestFramework):
         height = self.block_heights[base_block_hash] + 1
         coinbase = create_coinbase(height, self.coinbase_pubkey)
         coinbase.vout[0].nValue += additional_coinbase_value
+        if spend is not None:
+            fees += spend.vout[0].nValue - 1  # all but one satoshi to fees
+        coinbase.vout[0].nValue += (self.fee_treasury(base_block_hash) + fees + 3) // 4
         for additional_script in additional_output_scripts:
             coinbase.vout.append(CTxOut(0, additional_script))
         if spend is None:
             block = create_block(base_block_hash, coinbase, ntime=block_time, version=version)
         else:
-            coinbase.vout[0].nValue += spend.vout[0].nValue - 1  # all but one satoshi to fees
             tx = self.create_tx(spend, 0, 1, output_script=script)  # spend 1 satoshi
             self.sign_tx(tx, spend)
             block = create_block(base_block_hash, coinbase, ntime=block_time, version=version, txlist=[tx])
         # Block is created. Find a valid nonce.
         block.solve()
+        self.register_block(block)
         self.tip = block
         self.block_heights[block.hash_int] = height
         assert number not in self.blocks
@@ -1336,6 +1373,7 @@ class FullBlockTest(BitcoinTestFramework):
         if has_witness_tx:
             add_witness_commitment(block)
         block.solve()
+        self.register_block(block)
         # Update the internal state just like in next_block
         self.tip = block
         if block.hash_int != old_hash_int:
@@ -1369,6 +1407,8 @@ class FullBlockTest(BitcoinTestFramework):
         """Sends blocks to test node. Syncs and verifies that tip has advanced to most recent block.
 
         Call with success = False if the tip shouldn't advance to the most recent block."""
+        for block in blocks:
+            self.register_block(block)
         self.helper_peer.send_blocks_and_test(blocks, self.nodes[0], success=success, reject_reason=reject_reason, force_send=force_send, timeout=timeout, expect_disconnect=reconnect)
 
         if reconnect:

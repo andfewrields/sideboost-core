@@ -9,6 +9,7 @@ import platform
 from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
 from test_framework.blocktools import (
     create_block,
+    fee_treasury_payout,
 )
 from test_framework.descriptors import descsum_create
 from test_framework.extendedkey import ExtendedPrivateKey
@@ -198,10 +199,12 @@ class NotificationsTest(BitcoinTestFramework):
         block_time = self.nodes[0].getblock(tip)['time'] + 1
 
         invalid_blocks = []
+        # (SideBoost: and the fee treasury's payout, which earlier fees fund)
+        payout = fee_treasury_payout(self.nodes[0])
         for _ in range(7):  # invalid chain must be longer than 6 blocks to trigger warning
             block = create_block(int(tip, 16), height=height, ntime=block_time)
             # make block invalid by exceeding block subsidy
-            block.vtx[0].vout[0].nValue += 1
+            block.vtx[0].vout[0].nValue += payout + 1
             block.hashMerkleRoot = block.calc_merkle_root()
             block.solve()
             invalid_blocks.append(block)

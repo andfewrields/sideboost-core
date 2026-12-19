@@ -30,7 +30,11 @@ class OrphanedBlockRewardTest(BitcoinTestFramework):
         # Let the block reward mature and send coins including both
         # the existing balance and the block reward.
         self.generate(self.nodes[0], 150)
-        assert_equal(self.nodes[1].getbalance(), 10 + 25)
+        # SideBoost: the subsidy, 25, and the fee treasury's payout, a quarter
+        # of what the fee of the send above left in it
+        reward = sum(out["value"] for out in self.nodes[1].getblock(blk, 2)["tx"][0]["vout"])
+        assert reward > 25
+        assert_equal(self.nodes[1].getbalance(), 10 + reward)
         pre_reorg_conf_bals = self.nodes[1].getbalances()
         txid = self.nodes[1].sendtoaddress(self.nodes[0].getnewaddress(), 30)
         orig_chain_tip = self.nodes[0].getbestblockhash()

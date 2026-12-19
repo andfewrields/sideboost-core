@@ -23,6 +23,7 @@
 #include <deploymentinfo.h>
 #include <drivechain/parentchain.h>
 #include <drivechain/withdrawal.h>
+#include <feetreasury.h>
 #include <flatfile.h>
 #include <index/base.h>
 #include <index/blockfilterindex.h>
@@ -1648,6 +1649,7 @@ RPCMethod getblockchaininfo()
                     {RPCResult::Type::STR_HEX, "chainwork", "total amount of work in background validated chain, in hexadecimal"},
                 }},
                 {RPCResult::Type::STR_HEX, "chainwork", "total amount of work in active chain, in hexadecimal"},
+                {RPCResult::Type::STR_AMOUNT, "fee_treasury", "the fee treasury after the tip: the next block's fees are added to it, and the block may claim a quarter of it, rounded up, in " + CURRENCY_UNIT},
                 {RPCResult::Type::NUM, "size_on_disk", "the estimated size of the block and undo files on disk"},
                 {RPCResult::Type::BOOL, "pruned", "if the blocks are subject to pruning"},
                 {RPCResult::Type::NUM, "pruneheight", /*optional=*/true, "the first block unpruned, all previous blocks were pruned (only present if pruning is enabled)"},
@@ -1701,6 +1703,7 @@ RPCMethod getblockchaininfo()
         obj.pushKV("backgroundvalidation", std::move(background_validation));
     }
     obj.pushKV("chainwork", tip.nChainWork.GetHex());
+    obj.pushKV("fee_treasury", ValueFromAmount(*CHECK_NONFATAL(feetreasury::Read(active_chainstate.CoinsTip()))));
     obj.pushKV("size_on_disk", chainman.m_blockman.CalculateCurrentUsage());
     obj.pushKV("pruned", chainman.m_blockman.IsPruneMode());
     if (chainman.m_blockman.IsPruneMode()) {

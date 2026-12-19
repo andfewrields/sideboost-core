@@ -428,16 +428,18 @@ static RPCMethod generateblock()
             const int height{chainman.ActiveChain().Height() + 1};
             CMutableTransaction coinbase{*block.vtx[0]};
             std::erase_if(coinbase.vout, [](const CTxOut& out) { return bip300::ParseCoinbaseMessage(out.scriptPubKey).has_value(); });
-            SetCoinbaseReward(coinbase, GetBlockSubsidy(height, chainman.GetConsensus()), chainman.GetConsensus());
+            const auto reward{GetBlockReward(chainman.ActiveChainstate().CoinsTip(), height, /*fees=*/0, chainman.GetConsensus())};
+            CHECK_NONFATAL(reward);
+            SetCoinbaseReward(coinbase, *reward, chainman.GetConsensus());
             block.vtx[0] = MakeTransactionRef(std::move(coinbase));
         }
         CHECK_NONFATAL(block.vtx.size() == 1);
 
         // Add transactions
         block.vtx.insert(block.vtx.end(), txs.begin(), txs.end());
-        // SideBoost: the dev tax is on the reward the block may claim,
-        // including the fees of these transactions, so the coinbase claims
-        // them too (rather than forfeiting them, as without a dev tax)
+        // SideBoost: the dev tax is on the reward the block may claim, which
+        // the fees of these transactions raise, so the coinbase claims it all
+        // (without a dev tax, what it doesn't claim stays in the fee treasury)
         if (!chainman.GetConsensus().dev_tax_script.empty()) {
             const int height{chainman.ActiveChain().Height() + 1};
             CCoinsViewCache view{&chainman.ActiveChainstate().CoinsTip()};
@@ -454,7 +456,9 @@ static RPCMethod generateblock()
                 AddCoins(view, *tx, height);
             }
             CMutableTransaction coinbase{*block.vtx[0]};
-            SetCoinbaseReward(coinbase, std::max<CAmount>(0, fees) + GetBlockSubsidy(height, chainman.GetConsensus()), chainman.GetConsensus());
+            const auto reward{GetBlockReward(view, height, std::max<CAmount>(0, fees), chainman.GetConsensus())};
+            CHECK_NONFATAL(reward);
+            SetCoinbaseReward(coinbase, *reward, chainman.GetConsensus());
             block.vtx[0] = MakeTransactionRef(std::move(coinbase));
         }
         RegenerateCommitments(block, chainman);

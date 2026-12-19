@@ -46,7 +46,8 @@ std::optional<T> FromBytes(const Bytes& bytes)
     return obj;
 }
 
-/** The data `coin` holds: <data> OP_DROP OP_FALSE.  */
+} // namespace
+
 std::optional<Bytes> ParseDataCoin(const Coin& coin)
 {
     const CScript& script{coin.out.scriptPubKey};
@@ -62,6 +63,8 @@ Coin MakeDataCoin(std::span<const unsigned char> data, CAmount value, int height
 {
     return Coin{CTxOut{value, CScript() << Bytes(data.begin(), data.end()) << OP_DROP << OP_FALSE}, height, /*fCoinBaseIn=*/false};
 }
+
+namespace {
 
 std::optional<Bytes> ReadPart(const CCoinsViewCache& view, const Txid& txid)
 {
@@ -88,7 +91,8 @@ bool SameCoin(const Coin& a, const Coin& b)
     return a.out == b.out && a.nHeight == b.nHeight && a.IsCoinBase() == b.IsCoinBase();
 }
 
-/** Record and make the change of the coin at `outpoint` to `after`.  */
+} // namespace
+
 void ChangeCoin(CCoinsViewCache& view, const COutPoint& outpoint, Coin after, std::vector<StateCoinChange>& changes)
 {
     Coin before;
@@ -97,6 +101,8 @@ void ChangeCoin(CCoinsViewCache& view, const COutPoint& outpoint, Coin after, st
     if (!after.IsSpent()) view.AddCoin(outpoint, Coin{after}, /*possible_overwrite=*/false);
     changes.push_back({outpoint, std::move(before), std::move(after)});
 }
+
+namespace {
 
 void WritePart(CCoinsViewCache& view, const Txid& txid, const Bytes& before, const Bytes& after, int height, std::vector<StateCoinChange>& changes)
 {

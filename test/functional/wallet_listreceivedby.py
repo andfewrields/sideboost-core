@@ -198,9 +198,12 @@ class ReceivedByTest(BitcoinTestFramework):
         label = "label"
         address = self.nodes[0].getnewaddress(label)
 
-        reward = Decimal("25")
         self.generatetoaddress(self.nodes[0], 1, address)
         hash = self.nodes[0].getbestblockhash()
+        # SideBoost: the subsidy, 25, and the fee treasury's payout, a quarter
+        # of what earlier fees left in it
+        reward = self.nodes[0].getblock(hash, 2)["tx"][0]["vout"][0]["value"]
+        assert reward > 25
 
         self.log.info("getreceivedbyaddress returns nothing with defaults")
         balance = self.nodes[0].getreceivedbyaddress(address)

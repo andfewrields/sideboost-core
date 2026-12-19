@@ -9,6 +9,7 @@ from test_framework.blocktools import (
     create_coinbase,
     create_block,
     add_witness_commitment,
+    fee_treasury_payout,
     MAX_BLOCK_SIGOPS_WEIGHT,
     MAX_STANDARD_TX_WEIGHT,
 )
@@ -1434,7 +1435,8 @@ class TaprootTest(BitcoinTestFramework):
         # transactions.
         extra_output_script = CScript(bytes([OP_CHECKSIG]*((MAX_BLOCK_SIGOPS_WEIGHT - sigops_weight) // WITNESS_SCALE_FACTOR)))
 
-        coinbase_tx = create_coinbase(self.lastblockheight + 1, pubkey=cb_pubkey, extra_output_script=extra_output_script, fees=fees)
+        # SideBoost: the fees go to the fee treasury, which pays the block a quarter
+        coinbase_tx = create_coinbase(self.lastblockheight + 1, pubkey=cb_pubkey, extra_output_script=extra_output_script, fees=fee_treasury_payout(node, fees))
         block = create_block(self.tip, coinbase_tx, ntime=self.lastblocktime + 1, txlist=txs)
         witness and add_witness_commitment(block)
         block.solve()

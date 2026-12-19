@@ -5,9 +5,9 @@
 """Test the dev tax (consensus/devtax.h).
 
 Regtest, with -devtax as on the other networks: every coinbase pays 1% of the
-block's reward (subsidy plus fees) to the dev tax script, at least 1 and at
-most 100 satoshis, but nothing on a reward of 1 satoshi, and blocks paying
-less are invalid.
+block's reward (subsidy plus its payout from the fee treasury, which takes the
+fees) to the dev tax script, at least 1 and at most 100 satoshis, but nothing
+on a reward of 1 satoshi, and blocks paying less are invalid.
 """
 
 from test_framework.blocktools import REGTEST_RETARGET_PERIOD, create_block, create_coinbase
@@ -45,6 +45,12 @@ class DevTaxTest(BitcoinTestFramework):
 
     def subsidy(self, height):
         return (50 * COIN) >> (height // REGTEST_RETARGET_PERIOD)
+
+    def payout(self, fees):
+        """The next block's payout from the fee treasury, if its transactions
+        pay `fees`: a quarter, rounded up."""
+        treasury = round(self.nodes[0].getblockchaininfo()["fee_treasury"] * COIN) + fees
+        return (treasury + 3) // 4
 
     def check_coinbase(self, blockhash, reward):
         """The block's coinbase pays the dev tax on `reward` right after the
@@ -89,11 +95,11 @@ class DevTaxTest(BitcoinTestFramework):
         # Paid in several outputs, anywhere in the coinbase
         assert_equal(self.submit([(50, dev), (reward - 100, CScript([OP_TRUE])), (50, dev)]), None)
 
-        self.log.info("generateblock claims the fees of its transactions, and pays the tax on them")
+        self.log.info("generateblock claims the payout its transactions' fees raise, and pays the tax on it")
         tx = wallet.create_self_transfer()
-        fee = round(tx["fee"] * COIN)
+        payout = self.payout(round(tx["fee"] * COIN))
         block = self.generateblock(node, wallet.get_address(), [tx["hex"]])["hash"]
-        self.check_coinbase(block, self.subsidy(node.getblockcount()) + fee)
+        self.check_coinbase(block, self.subsidy(node.getblockcount()) + payout)
 
         self.log.info("Below 10,000 sats, it's 1%, and at least 1 sat")
         for halvings, tax in ((19, 95), (26, 1)):
@@ -115,10 +121,11 @@ class DevTaxTest(BitcoinTestFramework):
         assert_equal(self.subsidy(height), 0)
         self.check_coinbase(tip, 0)
         assert "devtax" not in node.getblocktemplate({"rules": ["segwit"]})
-        # Fees alone are taxed
+        # The fee treasury's payout alone is taxed
         tx = wallet.send_self_transfer(from_node=node)
+        payout = self.payout(round(tx["fee"] * COIN))
         tip = self.generate(node, 1)[0]
-        self.check_coinbase(tip, round(tx["fee"] * COIN))
+        self.check_coinbase(tip, payout)
 
 
 if __name__ == '__main__':

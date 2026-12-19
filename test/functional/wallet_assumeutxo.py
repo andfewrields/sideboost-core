@@ -21,6 +21,8 @@ from test_framework.wallet_util import get_generate_key
 
 START_HEIGHT = 199
 SNAPSHOT_BASE_HEIGHT = 299
+# SideBoost: a coin per block but the genesis, and the fee treasury's
+SNAPSHOT_NUM_COINS = SNAPSHOT_BASE_HEIGHT + 1
 FINAL_HEIGHT = 399
 
 
@@ -53,7 +55,7 @@ class AssumeutxoTest(BitcoinTestFramework):
         return wrpc.importdescriptors(import_request)
 
     def validate_snapshot_import(self, node, loaded, base_hash):
-        assert_equal(loaded['coins_loaded'], SNAPSHOT_BASE_HEIGHT)
+        assert_equal(loaded['coins_loaded'], SNAPSHOT_NUM_COINS)
         assert_equal(loaded['base_height'], SNAPSHOT_BASE_HEIGHT)
 
         normal, snapshot = node.getchainstates()["chainstates"]
@@ -172,7 +174,7 @@ class AssumeutxoTest(BitcoinTestFramework):
 
         assert_equal(
             dump_output['txoutset_hash'],
-            "106b2c56233e378a824cf0d5ff2be42ed32c72f1605c9be288d00942908a40ac")
+            "88cb50a2ab67bf72c83411052548dcb2976cfbaa8b18699878dcf19241cb4461")
         assert_equal(dump_output["nchaintx"], 334)
         assert_equal(n0.getblockchaininfo()["blocks"], SNAPSHOT_BASE_HEIGHT)
 

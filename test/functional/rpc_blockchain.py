@@ -142,6 +142,7 @@ class BlockchainTest(BitcoinTestFramework):
             'chain',
             'chainwork',
             'difficulty',
+            'fee_treasury',
             'headers',
             'initialblockdownload',
             'mediantime',

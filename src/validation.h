@@ -106,6 +106,12 @@ extern const std::vector<std::string> CHECKLEVEL_DOC;
 
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams);
 
+/** The most a block at `height` on top of `view` (its parent's UTXO set) may
+ *  pay in its coinbase, if its transactions pay `fees`: the block subsidy and
+ *  its share of the fee treasury (feetreasury.h), dev tax included.  Nullopt
+ *  if the treasury's coin in `view` is corrupt.  */
+std::optional<CAmount> GetBlockReward(const CCoinsViewCache& view, int height, CAmount fees, const Consensus::Params& consensusParams);
+
 bool FatalError(kernel::Notifications& notifications, BlockValidationState& state, const bilingual_str& message);
 
 /** Prune block files up to a given height */

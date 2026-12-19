@@ -35,6 +35,7 @@ import os
 from random import randint
 
 from test_framework.blocktools import COINBASE_MATURITY
+from test_framework.messages import COIN
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
@@ -230,7 +231,16 @@ class WalletBackupTest(BitcoinTestFramework):
 
         # At this point, there are 214 blocks (103 for setup, then 10 rounds, then 101.)
         # 114 are mature, so the sum of all wallets should be 114 * 50 = 5700.
-        assert_equal(total, 5700)
+        # (SideBoost: but for the fees still in the fee treasury, or paid out
+        # of it to the blocks not mature yet)
+        node = self.nodes[3]
+        tip = node.getblockcount()
+        unmatured_fees = node.getblockchaininfo()["fee_treasury"]
+        for height in range(tip - COINBASE_MATURITY + 1, tip + 1):
+            coinbase = node.getblock(node.getblockhash(height), 2)["tx"][0]
+            unmatured_fees += sum(out["value"] for out in coinbase["vout"]) - Decimal(node.getblockstats(height, ["subsidy"])["subsidy"]) / COIN
+        assert unmatured_fees > 0
+        assert_equal(total + unmatured_fees, 5700)
 
         ##
         # Test restoring spender wallets from backups

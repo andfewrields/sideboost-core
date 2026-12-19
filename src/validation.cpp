@@ -26,6 +26,7 @@
 #include <drivechain/parentchain.h>
 #include <drivechain/withdrawal.h>
 #include <cuckoocache.h>
+#include <feetreasury.h>
 #include <flatfile.h>
 #include <hash.h>
 #include <kernel/chainparams.h>
@@ -1984,6 +1985,13 @@ CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
     return nSubsidy;
 }
 
+std::optional<CAmount> GetBlockReward(const CCoinsViewCache& view, int height, CAmount fees, const Consensus::Params& consensusParams)
+{
+    const auto treasury{feetreasury::Read(view)};
+    if (!treasury || !MoneyRange(*treasury + fees)) return std::nullopt;
+    return GetBlockSubsidy(height, consensusParams) + feetreasury::GetPayout(*treasury + fees);
+}
+
 CoinsViews::CoinsViews(DBParams db_params, CoinsViewOptions options)
     : m_dbview{std::move(db_params), std::move(options)},
       m_catcherview(&m_dbview) {}
@@ -2943,10 +2951,29 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_connect),
              Ticks<MillisecondsDouble>(m_chainman.time_connect) / m_chainman.num_blocks_total);
 
-    CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, params.GetConsensus());
+    // The block's fees go to the fee treasury, which pays the block a quarter
+    // of itself (feetreasury.h)
+    const auto treasury_before{feetreasury::Read(view)};
+    if (!treasury_before) {
+        LogError("ConnectBlock(): fee treasury corrupt\n");
+        return FatalError(m_chainman.GetNotifications(), state, _("Corrupted fee treasury in the UTXO set."));
+    }
+    const CAmount block_subsidy{GetBlockSubsidy(pindex->nHeight, params.GetConsensus())};
+    const CAmount treasury_with_fees{*treasury_before + nFees};
+    if (!MoneyRange(treasury_with_fees) && state.IsValid()) {
+        state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-accumulated-fee-outofrange",
+                      "fee treasury out of range");
+    }
+    const CAmount blockReward{block_subsidy + feetreasury::GetPayout(treasury_with_fees)};
     if (block.vtx[0]->GetValueOut() > blockReward && state.IsValid()) {
         state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cb-amount",
                       strprintf("coinbase pays too much (actual=%d vs limit=%d)", block.vtx[0]->GetValueOut(), blockReward));
+    }
+    // What the coinbase doesn't claim of the treasury's payout stays in it
+    // (an unclaimed subsidy is lost, as in Bitcoin)
+    if (state.IsValid()) {
+        const CAmount claimed{std::max<CAmount>(0, block.vtx[0]->GetValueOut() - block_subsidy)};
+        feetreasury::Write(view, *treasury_before, treasury_with_fees - claimed, pindex->nHeight, blockundo.vstate);
     }
     // The coinbase pays the dev tax, on the reward it may claim
     if (const auto& dev_script{params.GetConsensus().dev_tax_script}; !dev_script.empty() && state.IsValid()) {
