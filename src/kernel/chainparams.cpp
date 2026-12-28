@@ -311,10 +311,10 @@ public:
         m_assumed_blockchain_size = 1;
         m_assumed_chain_state_size = 1;
 
-        genesis = CreateSideBoostGenesisBlock("SideBoost genesis 2026-10-26", 1792974307, 1434636, 0x1e00ffff, 1);
+        genesis = CreateSideBoostGenesisBlock("SideBoost genesis 2026-12-28", 1798490633, 40326374, 0x1e00ffff, 1);
         consensus.hashGenesisBlock = genesis.GetHash();
-        assert(consensus.hashGenesisBlock == uint256{"0000009329242317161c8b0152052ee12e4086bfd2bdb6ae4c2473cc3186d533"});
-        assert(genesis.hashMerkleRoot == uint256{"a5e87337eff5a33182d0b4d583a7a34909f4192625a9a3442cb597b92bdd3cf7"});
+        assert(consensus.hashGenesisBlock == uint256{"0000001c0b5be54efeec2ed662fa5146f03d2d9c28e32c5cdc564d09b43dcc00"});
+        assert(genesis.hashMerkleRoot == uint256{"29b7d93a67edd02c1837925970ecea3cb178beb2cd8b16def4c7010a7649890e"});
 
         // No DNS seeds yet: the fixed seeds of contrib/seeds/nodes_main.txt
         vFixedSeeds = std::vector<uint8_t>(std::begin(chainparams_seed_main), std::end(chainparams_seed_main));
